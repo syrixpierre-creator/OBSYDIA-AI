@@ -7,6 +7,7 @@ import { ensureDataDirs } from "./lib/storage.js";
 import { createApp } from "./app.js";
 import { providerManager } from "./services/ai/providerManager.js";
 import { expireLapsedPlans } from "./services/billing/subscriptions.js";
+import { resumePendingAnnouncementEmails } from "./services/announcements.js";
 import { ensureInitialAdmin } from "./services/bootstrap.js";
 import { closeRedis } from "./lib/rateLimit.js";
 import { Project } from "./models/index.js";
@@ -41,6 +42,9 @@ async function main() {
 
   const sweeper = setInterval(() => void expireLapsedPlans().catch((err) => logger.warn({ err: err.message }, "plan sweep failed")), 10 * 60_000);
   sweeper.unref();
+  setTimeout(() => void resumePendingAnnouncementEmails().catch(() => undefined), 15_000).unref();
+  const emailSweeper = setInterval(() => void resumePendingAnnouncementEmails().catch((err) => logger.warn({ err: err.message }, "announcement email sweep failed")), 15 * 60_000);
+  emailSweeper.unref();
 
   let stopping = false;
   const shutdown = async (signal: string) => {
@@ -48,6 +52,7 @@ async function main() {
     stopping = true;
     logger.info({ signal }, "shutting down");
     clearInterval(sweeper);
+    clearInterval(emailSweeper);
     const force = setTimeout(() => process.exit(1), 15_000);
     force.unref();
     server.close(async () => {

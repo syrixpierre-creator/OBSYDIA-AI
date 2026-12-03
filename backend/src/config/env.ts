@@ -163,6 +163,9 @@ const schema = z.object({
   COMMUNITY_PROMPT_ENABLED: z.string().optional().transform((v) => v === undefined || v === "" ? true : ["true", "1", "yes"].includes(v.toLowerCase())),
   COMMUNITY_PROMPT_DELAY_SECONDS: int(6),
 
+  ANNOUNCEMENT_EMAIL_DAILY_LIMIT: int(450),
+  ANNOUNCEMENT_EMAIL_MAX_ATTEMPTS: int(3),
+
   ADMIN_EMAIL: z.string().optional().default(""),
   ADMIN_PASSWORD: z.string().optional().default("")
 });

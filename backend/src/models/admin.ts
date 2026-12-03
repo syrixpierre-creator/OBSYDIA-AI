@@ -76,7 +76,7 @@ const announcementSchema = new Schema(
     expiresAt: { type: Date, default: null },
     email: {
       requested: { type: Boolean, default: false },
-      state: { type: String, enum: ["none", "queued", "sending", "done", "failed"], default: "none" },
+      state: { type: String, enum: ["none", "queued", "sending", "paused", "done", "failed", "no_smtp"], default: "none" },
       total: { type: Number, default: 0 },
       sent: { type: Number, default: 0 },
       failed: { type: Number, default: 0 }
@@ -99,3 +99,18 @@ const announcementDismissalSchema = new Schema(
 announcementDismissalSchema.index({ userId: 1, announcementId: 1 }, { unique: true });
 
 export const AnnouncementDismissal = mongoose.models.AnnouncementDismissal || mongoose.model("AnnouncementDismissal", announcementDismissalSchema);
+
+const announcementDeliverySchema = new Schema(
+  {
+    announcementId: { type: Schema.Types.ObjectId, ref: "Announcement", required: true },
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    status: { type: String, enum: ["sent", "failed"], required: true },
+    attempts: { type: Number, default: 0 },
+    sentAt: { type: Date, default: null }
+  },
+  { timestamps: true, collection: "announcement_deliveries" }
+);
+announcementDeliverySchema.index({ announcementId: 1, userId: 1 }, { unique: true });
+announcementDeliverySchema.index({ status: 1, sentAt: -1 });
+
+export const AnnouncementDelivery = mongoose.models.AnnouncementDelivery || mongoose.model("AnnouncementDelivery", announcementDeliverySchema);

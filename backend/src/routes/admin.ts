@@ -16,7 +16,9 @@ import { publicUser } from "../services/users.js";
 import { Session } from "../models/index.js";
 import { envAds, getAds, invalidateAds } from "../services/ads.js";
 import { Announcement, AnnouncementDismissal } from "../models/index.js";
-import { audienceFilter, emailJobRunning, sendAnnouncementEmails } from "../services/announcements.js";
+import { audienceFilter, emailJobRunning, sendAnnouncementEmails, sentToday } from "../services/announcements.js";
+import { AnnouncementDelivery } from "../models/index.js";
+import { env as appEnv } from "../config/env.js";
 import { mailConfigured } from "../lib/mailer.js";
 import { keyFingerprint, providerConfig } from "../config/provider.js";
 
@@ -216,7 +218,7 @@ const announcementSchema = z.object({
   linkLabel: z.string().trim().max(60).default(""),
   expiresAt: z.coerce.date().nullable().default(null),
   active: z.boolean().default(true),
-  sendEmail: z.boolean().default(false)
+  sendEmail: z.boolean().default(true)
 });
 
 function presentAdminAnnouncement(a: any, reads = 0) {
@@ -240,7 +242,11 @@ adminRouter.get("/announcements", async (_req, res) => {
   const items = await Announcement.find().sort({ createdAt: -1 }).limit(100).lean<any[]>();
   const counts = await AnnouncementDismissal.aggregate([{ $match: { announcementId: { $in: items.map((i) => i._id) } } }, { $group: { _id: "$announcementId", n: { $sum: 1 } } }]);
   const map = new Map(counts.map((c: any) => [String(c._id), c.n]));
-  res.json({ mailConfigured: mailConfigured(), announcements: items.map((a) => presentAdminAnnouncement(a, map.get(String(a._id)) || 0)) });
+  res.json({
+    mailConfigured: mailConfigured(),
+    dailyLimit: appEnv().ANNOUNCEMENT_EMAIL_DAILY_LIMIT,
+    sentToday: await sentToday(),
+    announcements: items.map((a) => presentAdminAnnouncement(a, map.get(String(a._id)) || 0)) });
 });
 
 adminRouter.post("/announcements/preview-audience", async (req, res) => {
@@ -279,6 +285,7 @@ adminRouter.post("/announcements/:id/email", async (req, res) => {
   const a = await Announcement.findById(id).lean<any>();
   if (!a) throw notFound("announcement_not_found");
   if (emailJobRunning(String(id))) throw badRequest("email_job_running", "Emails are already being sent for this announcement");
+  await AnnouncementDelivery.updateMany({ announcementId: id, status: "failed" }, { $set: { attempts: 0 } });
   await Announcement.updateOne({ _id: id }, { $set: { "email.requested": true, "email.state": "queued" } });
   void sendAnnouncementEmails(String(id));
   await audit(req, "admin.announcement_emailed", { targetType: "announcement", targetId: id });
@@ -290,6 +297,7 @@ adminRouter.delete("/announcements/:id", async (req, res) => {
   const r = await Announcement.deleteOne({ _id: id });
   if (!r.deletedCount) throw notFound("announcement_not_found");
   await AnnouncementDismissal.deleteMany({ announcementId: id });
+  await AnnouncementDelivery.deleteMany({ announcementId: id });
   await audit(req, "admin.announcement_deleted", { targetType: "announcement", targetId: id });
   res.json({ ok: true });
 });

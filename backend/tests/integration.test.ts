@@ -540,7 +540,16 @@ d("admin AI prompt", () => {
 });
 
 d("announcements", () => {
-  it("lets admins message users in-app and by email, by audience", async () => {
+  async function waitEmail(a: Client, id: string, states: string[]) {
+    for (let i = 0; i < 60; i++) {
+      const x = (await a.get("/api/admin/announcements")).body.announcements.find((y: any) => y.id === id);
+      if (states.includes(x.email.state) && !x.email.running) return x;
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    throw new Error("email job did not finish");
+  }
+
+  it("shows messages in-app and always emails them to the audience", async () => {
     const { devOutbox } = await import("../src/lib/mailer.js");
     const { client: freeUser } = await signup(app, "ann-free@example.com");
     const { client: proUser, user: pro } = await signup(app, "ann-pro@example.com");
@@ -550,31 +559,52 @@ d("announcements", () => {
     expect((await a.post("/api/admin/announcements/preview-audience", { audience: "pro" })).body.recipients).toBe(1);
     const all = await a.post("/api/admin/announcements", { title: "Maintenance tonight", body: "Line 1\nLine 2 <b>", level: "warning", audience: "all", linkUrl: "/app/projects", linkLabel: "See projects" });
     expect(all.status).toBe(201);
-    const proOnly = await a.post("/api/admin/announcements", { title: "Pro perk", audience: "pro", sendEmail: true });
+    const proOnly = await a.post("/api/admin/announcements", { title: "Pro perk", audience: "pro" });
     expect((await a.post("/api/admin/announcements", { title: "bad", linkUrl: "javascript:alert(1)" })).status).toBe(400);
     const freeView = (await freeUser.get("/api/announcements")).body.announcements;
     expect(freeView.map((x: any) => x.title)).toEqual(["Maintenance tonight"]);
-    const proView = (await proUser.get("/api/announcements")).body.announcements;
-    expect(proView.map((x: any) => x.title)).toEqual(["Pro perk", "Maintenance tonight"]);
+    expect((await proUser.get("/api/announcements")).body.announcements.map((x: any) => x.title)).toEqual(["Pro perk", "Maintenance tonight"]);
+    const doneAll = await waitEmail(a, all.body.announcement.id, ["done"]);
+    expect(doneAll.email.total).toBe(3);
+    expect(doneAll.email.sent).toBe(3);
+    const donePro = await waitEmail(a, proOnly.body.announcement.id, ["done"]);
+    expect(donePro.email.sent).toBe(1);
+    const maint = devOutbox.filter((m) => m.subject === "Maintenance tonight");
+    expect(maint.map((m) => m.to).sort()).toEqual(["admin@obsydia.test", "ann-free@example.com", "ann-pro@example.com"]);
+    expect(maint[0]!.html).toContain("Line 1<br>Line 2 &lt;b&gt;");
+    expect(maint[0]!.html).toContain("http://localhost:8080/app/projects");
+    expect(devOutbox.filter((m) => m.subject === "Pro perk").map((m) => m.to)).toEqual(["ann-pro@example.com"]);
     await freeUser.post(`/api/announcements/${freeView[0].id}/dismiss`);
     expect((await freeUser.get("/api/announcements")).body.announcements).toHaveLength(0);
-    for (let i = 0; i < 40; i++) {
-      const list = (await a.get("/api/admin/announcements")).body.announcements;
-      const p = list.find((x: any) => x.id === proOnly.body.announcement.id);
-      if (p.email.state === "done") {
-        expect(p.email.sent).toBe(1);
-        expect(p.email.total).toBe(1);
-        break;
-      }
-      await new Promise((r) => setTimeout(r, 150));
-    }
-    const mail = [...devOutbox].reverse().find((m) => m.subject === "Pro perk");
-    expect(mail?.to).toBe("ann-pro@example.com");
-    expect(devOutbox.some((m) => m.subject === "Pro perk" && m.to === "ann-free@example.com")).toBe(false);
-    const list = (await a.get("/api/admin/announcements")).body.announcements;
-    expect(list.find((x: any) => x.title === "Maintenance tonight").dismissals).toBe(1);
+    expect((await a.get("/api/admin/announcements")).body.announcements.find((x: any) => x.title === "Maintenance tonight").dismissals).toBe(1);
     await a.patch(`/api/admin/announcements/${all.body.announcement.id}`, { active: false });
     expect((await proUser.get("/api/announcements")).body.announcements.map((x: any) => x.title)).toEqual(["Pro perk"]);
+  });
+
+  it("pauses at the daily email limit and resumes without duplicates", async () => {
+    const { devOutbox } = await import("../src/lib/mailer.js");
+    const { resumePendingAnnouncementEmails } = await import("../src/services/announcements.js");
+    await signup(app, "quota1@example.com");
+    await signup(app, "quota2@example.com");
+    const a = await admin();
+    process.env.ANNOUNCEMENT_EMAIL_DAILY_LIMIT = "1";
+    resetEnvCache();
+    const r = await a.post("/api/admin/announcements", { title: "Quota test" });
+    const paused = await waitEmail(a, r.body.announcement.id, ["paused"]);
+    expect(paused.email.sent).toBe(1);
+    expect(paused.email.total).toBe(3);
+    process.env.ANNOUNCEMENT_EMAIL_DAILY_LIMIT = "450";
+    resetEnvCache();
+    await resumePendingAnnouncementEmails();
+    const done = await waitEmail(a, r.body.announcement.id, ["done"]);
+    expect(done.email.sent).toBe(3);
+    const to = devOutbox.filter((m) => m.subject === "Quota test").map((m) => m.to);
+    expect(new Set(to).size).toBe(3);
+    expect(to).toHaveLength(3);
+    await resumePendingAnnouncementEmails();
+    expect(devOutbox.filter((m) => m.subject === "Quota test")).toHaveLength(3);
+    delete process.env.ANNOUNCEMENT_EMAIL_DAILY_LIMIT;
+    resetEnvCache();
   });
 });
 

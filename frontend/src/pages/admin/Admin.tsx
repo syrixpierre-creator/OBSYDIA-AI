@@ -341,7 +341,7 @@ function Keys() {
   );
 }
 
-const EMPTY_ANN = { title: "", body: "", level: "info", audience: "all", linkUrl: "", linkLabel: "", expiresAt: "", sendEmail: false };
+const EMPTY_ANN = { title: "", body: "", level: "info", audience: "all", linkUrl: "", linkLabel: "", expiresAt: "", sendEmail: true };
 
 function AnnouncementsAdmin() {
   const { t, locale, errorText } = useI18n();
@@ -408,9 +408,11 @@ function AnnouncementsAdmin() {
           <label className="field"><span>Button link ({t("common.optional")})</span><input className="input mono" value={f.linkUrl} onChange={(e) => setF({ ...f, linkUrl: e.target.value })} placeholder="/app/projects or https://…" /></label>
           <label className="field"><span>Button label</span><input className="input" maxLength={60} value={f.linkLabel} onChange={(e) => setF({ ...f, linkLabel: e.target.value })} placeholder="Try it" /></label>
         </div>
-        <label className="check"><input type="checkbox" checked={f.sendEmail} onChange={(e) => setF({ ...f, sendEmail: e.target.checked })} /> Also send it by email</label>
-        {f.sendEmail && !data?.mailConfigured && <div className="alert warning" style={{ fontSize: 13 }}>SMTP is not configured: the message will only appear inside the app.</div>}
-        {f.sendEmail && data?.mailConfigured && recipients !== null && recipients > 400 && <div className="alert warning" style={{ fontSize: 13 }}>Gmail allows about 500 emails per day. {recipients} recipients may exceed it.</div>}
+        <div className="alert info" style={{ fontSize: 13 }}>
+          Every message is shown in the app and emailed to {recipients === null ? "…" : recipients} recipient(s).
+          {data && data.dailyLimit > 0 && <> Daily email limit: {data.sentToday}/{data.dailyLimit} used today — beyond it, sending pauses and resumes automatically the next day.</>}
+        </div>
+        {data && !data.mailConfigured && <div className="alert warning" style={{ fontSize: 13 }}>SMTP is not configured: emails cannot be sent until SMTP_* is set in .env.</div>}
         {(f.title || f.body) && (
           <div>
             <span className="label">Preview</span>
@@ -438,9 +440,16 @@ function AnnouncementsAdmin() {
                   {a.email.state === "none" ? (
                     <button className="btn sm ghost" onClick={() => act(() => api.post(`/api/admin/announcements/${a.id}/email`))}>Send email</button>
                   ) : (
-                    <span className={`badge ${a.email.state === "done" ? "success" : a.email.state === "failed" ? "error" : "warning"}`}>
-                      {a.email.state === "sending" || a.email.state === "queued" ? <Loader2 size={11} className="spin" /> : null} {a.email.sent}/{a.email.total || "…"}{a.email.failed ? ` · ${a.email.failed} failed` : ""}
-                    </span>
+                    <div className="stack" style={{ gap: 4 }}>
+                      <span className={`badge ${a.email.state === "done" ? "success" : a.email.state === "failed" || a.email.state === "no_smtp" ? "error" : "warning"}`} title={a.email.state}>
+                        {a.email.state === "sending" || a.email.state === "queued" ? <Loader2 size={11} className="spin" /> : null}
+                        {a.email.state === "no_smtp" ? "SMTP not configured" : `${a.email.sent}/${a.email.total || "…"} sent${a.email.failed ? ` · ${a.email.failed} failed` : ""}`}
+                      </span>
+                      {a.email.state === "paused" && <span className="dim" style={{ fontSize: 11.5 }}>Paused — resumes automatically</span>}
+                      {(a.email.failed > 0 || a.email.state === "no_smtp" || a.email.state === "failed") && !a.email.running && (
+                        <button className="link" style={{ fontSize: 12, textAlign: "left" }} onClick={() => act(() => api.post(`/api/admin/announcements/${a.id}/email`))}>Retry</button>
+                      )}
+                    </div>
                   )}
                 </td>
                 <td className="mono">{a.dismissals}</td>
