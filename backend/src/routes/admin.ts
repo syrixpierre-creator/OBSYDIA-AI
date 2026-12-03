@@ -15,6 +15,9 @@ import { applyPlanToBalance, getBalanceView, grantBonus } from "../services/toke
 import { publicUser } from "../services/users.js";
 import { Session } from "../models/index.js";
 import { envAds, getAds, invalidateAds } from "../services/ads.js";
+import { Announcement, AnnouncementDismissal } from "../models/index.js";
+import { audienceFilter, emailJobRunning, sendAnnouncementEmails } from "../services/announcements.js";
+import { mailConfigured } from "../lib/mailer.js";
 import { keyFingerprint, providerConfig } from "../config/provider.js";
 
 export const adminRouter = Router();
@@ -202,6 +205,93 @@ adminRouter.put("/ads", async (req, res) => {
   invalidateAds();
   await audit(req, "admin.ads_updated", { meta: { enabled: input.enabled, adFreePlans: input.adFreePlans } });
   res.json({ effective: await getAds(true) });
+});
+
+const announcementSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  body: z.string().trim().max(5000).default(""),
+  level: z.enum(["info", "success", "warning"]).default("info"),
+  audience: z.enum(["all", "free", "pro", "premium", "custom"]).default("all"),
+  linkUrl: z.string().trim().max(500).refine((v) => v === "" || /^https?:\/\/[^\s"'<>]+$/.test(v) || /^\/[^\s"'<>]*$/.test(v), "must be an http(s) URL or a /path").default(""),
+  linkLabel: z.string().trim().max(60).default(""),
+  expiresAt: z.coerce.date().nullable().default(null),
+  active: z.boolean().default(true),
+  sendEmail: z.boolean().default(false)
+});
+
+function presentAdminAnnouncement(a: any, reads = 0) {
+  return {
+    id: String(a._id),
+    title: a.title,
+    body: a.body,
+    level: a.level,
+    audience: a.audience,
+    linkUrl: a.linkUrl,
+    linkLabel: a.linkLabel,
+    active: a.active,
+    expiresAt: a.expiresAt,
+    email: { ...a.email, running: emailJobRunning(String(a._id)) },
+    dismissals: reads,
+    createdAt: a.createdAt
+  };
+}
+
+adminRouter.get("/announcements", async (_req, res) => {
+  const items = await Announcement.find().sort({ createdAt: -1 }).limit(100).lean<any[]>();
+  const counts = await AnnouncementDismissal.aggregate([{ $match: { announcementId: { $in: items.map((i) => i._id) } } }, { $group: { _id: "$announcementId", n: { $sum: 1 } } }]);
+  const map = new Map(counts.map((c: any) => [String(c._id), c.n]));
+  res.json({ mailConfigured: mailConfigured(), announcements: items.map((a) => presentAdminAnnouncement(a, map.get(String(a._id)) || 0)) });
+});
+
+adminRouter.post("/announcements/preview-audience", async (req, res) => {
+  const { audience } = body(req, z.object({ audience: z.enum(["all", "free", "pro", "premium", "custom"]) }));
+  res.json({ recipients: await User.countDocuments(audienceFilter(audience)) });
+});
+
+adminRouter.post("/announcements", async (req, res) => {
+  const input = body(req, announcementSchema);
+  const doc = await Announcement.create({
+    title: input.title,
+    body: input.body,
+    level: input.level,
+    audience: input.audience,
+    linkUrl: input.linkUrl,
+    linkLabel: input.linkLabel,
+    expiresAt: input.expiresAt,
+    active: input.active,
+    email: { requested: input.sendEmail, state: input.sendEmail ? "queued" : "none" },
+    createdBy: req.user._id
+  });
+  if (input.sendEmail) void sendAnnouncementEmails(String(doc._id));
+  await audit(req, "admin.announcement_created", { targetType: "announcement", targetId: doc._id, meta: { audience: input.audience, email: input.sendEmail } });
+  res.status(201).json({ announcement: presentAdminAnnouncement(doc.toObject()) });
+});
+
+adminRouter.patch("/announcements/:id", async (req, res) => {
+  const input = body(req, announcementSchema.partial().omit({ sendEmail: true }));
+  const r = await Announcement.updateOne({ _id: parse(objectId, String(req.params.id)) }, { $set: input });
+  if (!r.matchedCount) throw notFound("announcement_not_found");
+  res.json({ ok: true });
+});
+
+adminRouter.post("/announcements/:id/email", async (req, res) => {
+  const id = parse(objectId, String(req.params.id));
+  const a = await Announcement.findById(id).lean<any>();
+  if (!a) throw notFound("announcement_not_found");
+  if (emailJobRunning(String(id))) throw badRequest("email_job_running", "Emails are already being sent for this announcement");
+  await Announcement.updateOne({ _id: id }, { $set: { "email.requested": true, "email.state": "queued" } });
+  void sendAnnouncementEmails(String(id));
+  await audit(req, "admin.announcement_emailed", { targetType: "announcement", targetId: id });
+  res.json({ ok: true });
+});
+
+adminRouter.delete("/announcements/:id", async (req, res) => {
+  const id = parse(objectId, String(req.params.id));
+  const r = await Announcement.deleteOne({ _id: id });
+  if (!r.deletedCount) throw notFound("announcement_not_found");
+  await AnnouncementDismissal.deleteMany({ announcementId: id });
+  await audit(req, "admin.announcement_deleted", { targetType: "announcement", targetId: id });
+  res.json({ ok: true });
 });
 
 adminRouter.get("/plans", async (_req, res) => {

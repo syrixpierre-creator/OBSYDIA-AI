@@ -13,6 +13,7 @@ import { api, compact, relativeTime } from "../lib/api";
 import { Confirm, Modal } from "./Modal";
 import { useToast } from "./Toast";
 import { SearchDialog } from "./SearchDialog";
+import { AnnouncementBanner } from "./Announcements";
 
 function ConvRow({ c, active, onNavigate }: { c: ConversationItem; active: boolean; onNavigate: () => void }) {
   const { t, errorText } = useI18n();
@@ -261,6 +262,7 @@ export function AppShell() {
               {collapsed ? <PanelLeft size={18} /> : <Menu size={18} />}
             </button>
           </div>
+          <AnnouncementBanner />
           <Outlet context={{ toggleSidebar: toggle, collapsed }} />
         </main>
       </div>

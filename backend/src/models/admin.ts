@@ -63,3 +63,39 @@ auditSchema.index({ actorId: 1, createdAt: -1 });
 auditSchema.index({ action: 1, createdAt: -1 });
 
 export const AuditLog = mongoose.models.AuditLog || mongoose.model("AuditLog", auditSchema);
+
+const announcementSchema = new Schema(
+  {
+    title: { type: String, required: true, maxlength: 200 },
+    body: { type: String, default: "", maxlength: 5000 },
+    level: { type: String, enum: ["info", "success", "warning"], default: "info" },
+    audience: { type: String, enum: ["all", "free", "pro", "premium", "custom"], default: "all" },
+    linkUrl: { type: String, default: "" },
+    linkLabel: { type: String, default: "" },
+    active: { type: Boolean, default: true, index: true },
+    expiresAt: { type: Date, default: null },
+    email: {
+      requested: { type: Boolean, default: false },
+      state: { type: String, enum: ["none", "queued", "sending", "done", "failed"], default: "none" },
+      total: { type: Number, default: 0 },
+      sent: { type: Number, default: 0 },
+      failed: { type: Number, default: 0 }
+    },
+    createdBy: { type: Schema.Types.ObjectId, ref: "User", default: null }
+  },
+  { timestamps: true, collection: "announcements" }
+);
+announcementSchema.index({ createdAt: -1 });
+
+export const Announcement = mongoose.models.Announcement || mongoose.model("Announcement", announcementSchema);
+
+const announcementDismissalSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    announcementId: { type: Schema.Types.ObjectId, ref: "Announcement", required: true }
+  },
+  { timestamps: true, collection: "announcement_dismissals" }
+);
+announcementDismissalSchema.index({ userId: 1, announcementId: 1 }, { unique: true });
+
+export const AnnouncementDismissal = mongoose.models.AnnouncementDismissal || mongoose.model("AnnouncementDismissal", announcementDismissalSchema);

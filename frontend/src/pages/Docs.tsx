@@ -99,7 +99,7 @@ export function Docs() {
               ["Base URL", <code className="mono">{base}</code>],
               [tr({ en: "Format", fr: "Format" }), "JSON (UTF-8), multipart/form-data for file uploads"],
               [tr({ en: "Versioning", fr: "Versionnage" }), tr({ en: "The version is part of the path (/v1). Breaking changes ship as a new version.", fr: "La version fait partie du chemin (/v1). Les changements incompatibles sont publiés dans une nouvelle version." })],
-              [tr({ en: "Access", fr: "Accès" }), <>{tr({ en: "Pro and Premium plans.", fr: "Offres Pro et Premium." })} <Link className="link" to="/pricing">{tr({ en: "See pricing", fr: "Voir les tarifs" })}</Link></>],
+              [tr({ en: "Access", fr: "Accès" }), <>{tr({ en: "Every plan, including Free. Requests use the account's token balance; rate limits depend on the plan.", fr: "Toutes les offres, y compris Free. Les requêtes consomment le solde de jetons du compte ; les limites de débit dépendent de l'offre." })} <Link className="link" to="/pricing">{tr({ en: "See pricing", fr: "Voir les tarifs" })}</Link></>],
               [tr({ en: "Default model", fr: "Modèle par défaut" }), <code className="mono">{model}</code>]
             ]}
           />

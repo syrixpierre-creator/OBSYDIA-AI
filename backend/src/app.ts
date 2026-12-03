@@ -25,6 +25,7 @@ import { apiV1Router } from "./routes/apiV1.js";
 import { referralsRouter, teamsRouter } from "./routes/growth.js";
 import { adminRouter } from "./routes/admin.js";
 import { publicRouter } from "./routes/public.js";
+import { announcementsRouter } from "./routes/announcements.js";
 import { adsActiveSync, getAds } from "./services/ads.js";
 
 const startedAt = Date.now();
@@ -156,6 +157,7 @@ export function createApp() {
   app.use("/api/developer", developerRouter);
   app.use("/api/referrals", referralsRouter);
   app.use("/api/teams", teamsRouter);
+  app.use("/api/announcements", announcementsRouter);
   app.use("/api/admin", adminRouter);
   app.use("/api", (_req, _res, next) => next(new AppError(404, "not_found", "Endpoint not found")));
 

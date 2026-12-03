@@ -305,9 +305,21 @@ d("referrals", () => {
 });
 
 d("developer API", () => {
-  it("requires a paid plan, issues hashed keys and serves /api/v1", async () => {
+  it("gives every plan API keys that consume the account's tokens", async () => {
+    const { client: freeClient } = await signup(app, "freedev@example.com");
+    const freeKey = await freeClient.post("/api/developer/keys", { name: "free" });
+    expect(freeKey.status).toBe(201);
+    const before = (await freeClient.get("/api/tokens")).body.balance.used;
+    const freeChat = await request(app).post("/api/v1/chat").set("authorization", `Bearer ${freeKey.body.secret}`).send({ messages: [{ role: "user", content: "hi" }] });
+    expect(freeChat.status).toBe(200);
+    expect((await freeClient.get("/api/tokens")).body.balance.used).toBeGreaterThan(before);
+    const freeUsage = await request(app).get("/api/v1/usage").set("authorization", `Bearer ${freeKey.body.secret}`);
+    expect(freeUsage.body.plan).toBe("free");
+    expect(freeUsage.body.api.rate_limit_per_minute).toBe(10);
+  });
+
+  it("issues hashed keys and serves /api/v1", async () => {
     const { client, user } = await signup(app, "dev@example.com");
-    expect((await client.post("/api/developer/keys", { name: "k" })).status).toBe(403);
     await setPlan(user.id, "pro");
     const created = await client.post("/api/developer/keys", { name: "server" });
     expect(created.status).toBe(201);
@@ -524,6 +536,45 @@ d("admin AI prompt", () => {
     expect(sent.startsWith(prompt.trim())).toBe(true);
     const bal = (await client.get("/api/tokens")).body.balance;
     expect(bal.used).toBeLessThan(2000);
+  });
+});
+
+d("announcements", () => {
+  it("lets admins message users in-app and by email, by audience", async () => {
+    const { devOutbox } = await import("../src/lib/mailer.js");
+    const { client: freeUser } = await signup(app, "ann-free@example.com");
+    const { client: proUser, user: pro } = await signup(app, "ann-pro@example.com");
+    await setPlan(pro.id, "pro");
+    expect((await freeUser.post("/api/admin/announcements", { title: "x" })).status).toBe(403);
+    const a = await admin();
+    expect((await a.post("/api/admin/announcements/preview-audience", { audience: "pro" })).body.recipients).toBe(1);
+    const all = await a.post("/api/admin/announcements", { title: "Maintenance tonight", body: "Line 1\nLine 2 <b>", level: "warning", audience: "all", linkUrl: "/app/projects", linkLabel: "See projects" });
+    expect(all.status).toBe(201);
+    const proOnly = await a.post("/api/admin/announcements", { title: "Pro perk", audience: "pro", sendEmail: true });
+    expect((await a.post("/api/admin/announcements", { title: "bad", linkUrl: "javascript:alert(1)" })).status).toBe(400);
+    const freeView = (await freeUser.get("/api/announcements")).body.announcements;
+    expect(freeView.map((x: any) => x.title)).toEqual(["Maintenance tonight"]);
+    const proView = (await proUser.get("/api/announcements")).body.announcements;
+    expect(proView.map((x: any) => x.title)).toEqual(["Pro perk", "Maintenance tonight"]);
+    await freeUser.post(`/api/announcements/${freeView[0].id}/dismiss`);
+    expect((await freeUser.get("/api/announcements")).body.announcements).toHaveLength(0);
+    for (let i = 0; i < 40; i++) {
+      const list = (await a.get("/api/admin/announcements")).body.announcements;
+      const p = list.find((x: any) => x.id === proOnly.body.announcement.id);
+      if (p.email.state === "done") {
+        expect(p.email.sent).toBe(1);
+        expect(p.email.total).toBe(1);
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    const mail = [...devOutbox].reverse().find((m) => m.subject === "Pro perk");
+    expect(mail?.to).toBe("ann-pro@example.com");
+    expect(devOutbox.some((m) => m.subject === "Pro perk" && m.to === "ann-free@example.com")).toBe(false);
+    const list = (await a.get("/api/admin/announcements")).body.announcements;
+    expect(list.find((x: any) => x.title === "Maintenance tonight").dismissals).toBe(1);
+    await a.patch(`/api/admin/announcements/${all.body.announcement.id}`, { active: false });
+    expect((await proUser.get("/api/announcements")).body.announcements.map((x: any) => x.title)).toEqual(["Pro perk"]);
   });
 });
 

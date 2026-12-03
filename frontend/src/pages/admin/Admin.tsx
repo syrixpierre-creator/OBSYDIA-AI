@@ -6,7 +6,7 @@ import { Modal, Confirm } from "../../components/Modal";
 import { useToast } from "../../components/Toast";
 import { Bars } from "../../components/Bars";
 
-type Tab = "overview" | "users" | "ai" | "keys" | "ads" | "plans" | "promos" | "payments" | "subscriptions" | "teams" | "referrals" | "audit";
+type Tab = "overview" | "users" | "announcements" | "ai" | "keys" | "ads" | "plans" | "promos" | "payments" | "subscriptions" | "teams" | "referrals" | "audit";
 
 function useLoad<T>(url: string, deps: unknown[] = []) {
   const { errorText } = useI18n();
@@ -341,6 +341,122 @@ function Keys() {
   );
 }
 
+const EMPTY_ANN = { title: "", body: "", level: "info", audience: "all", linkUrl: "", linkLabel: "", expiresAt: "", sendEmail: false };
+
+function AnnouncementsAdmin() {
+  const { t, locale, errorText } = useI18n();
+  const toast = useToast();
+  const { data, reload } = useLoad<any>("/api/admin/announcements");
+  const [f, setF] = useState<any>(EMPTY_ANN);
+  const [recipients, setRecipients] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [del, setDel] = useState<string | null>(null);
+  useEffect(() => {
+    api.post("/api/admin/announcements/preview-audience", { audience: f.audience }).then((r) => setRecipients(r.recipients)).catch(() => setRecipients(null));
+  }, [f.audience]);
+  const sending = data?.announcements?.some((a: any) => a.email.running || a.email.state === "sending" || a.email.state === "queued");
+  useEffect(() => {
+    if (!sending) return;
+    const h = window.setInterval(() => void reload(), 3000);
+    return () => window.clearInterval(h);
+  }, [sending]);
+  const publish = async () => {
+    setBusy(true);
+    try {
+      await api.post("/api/admin/announcements", { ...f, expiresAt: f.expiresAt || null });
+      toast(t("common.saved"));
+      setF(EMPTY_ANN);
+      await reload();
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const act = async (fn: () => Promise<any>) => {
+    try {
+      await fn();
+      await reload();
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  };
+  const audiences = ["all", "free", "pro", "premium", "custom"];
+  return (
+    <div className="stack" style={{ gap: 20, maxWidth: 960 }}>
+      <div className="card card-pad stack" style={{ gap: 14 }}>
+        <span className="label">New message to users</span>
+        <label className="field"><span>Title</span><input className="input" maxLength={200} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="New feature: project templates" /></label>
+        <label className="field"><span>Message</span><textarea className="textarea" style={{ minHeight: 110 }} maxLength={5000} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} placeholder="Write your message…" /></label>
+        <div className="grid cols-3">
+          <label className="field"><span>Style</span>
+            <select className="select" value={f.level} onChange={(e) => setF({ ...f, level: e.target.value })}>
+              <option value="info">Info</option>
+              <option value="success">Success</option>
+              <option value="warning">Warning</option>
+            </select>
+          </label>
+          <label className="field"><span>Recipients</span>
+            <select className="select" value={f.audience} onChange={(e) => setF({ ...f, audience: e.target.value })}>
+              {audiences.map((a) => <option key={a} value={a}>{a === "all" ? "All users" : t(`plan.${a}` as TKey)}</option>)}
+            </select>
+            <small>{recipients === null ? "…" : `${recipients} verified user(s)`}</small>
+          </label>
+          <label className="field"><span>Hide after ({t("common.optional")})</span><input className="input" type="date" value={f.expiresAt} onChange={(e) => setF({ ...f, expiresAt: e.target.value })} /></label>
+        </div>
+        <div className="grid cols-2">
+          <label className="field"><span>Button link ({t("common.optional")})</span><input className="input mono" value={f.linkUrl} onChange={(e) => setF({ ...f, linkUrl: e.target.value })} placeholder="/app/projects or https://…" /></label>
+          <label className="field"><span>Button label</span><input className="input" maxLength={60} value={f.linkLabel} onChange={(e) => setF({ ...f, linkLabel: e.target.value })} placeholder="Try it" /></label>
+        </div>
+        <label className="check"><input type="checkbox" checked={f.sendEmail} onChange={(e) => setF({ ...f, sendEmail: e.target.checked })} /> Also send it by email</label>
+        {f.sendEmail && !data?.mailConfigured && <div className="alert warning" style={{ fontSize: 13 }}>SMTP is not configured: the message will only appear inside the app.</div>}
+        {f.sendEmail && data?.mailConfigured && recipients !== null && recipients > 400 && <div className="alert warning" style={{ fontSize: 13 }}>Gmail allows about 500 emails per day. {recipients} recipients may exceed it.</div>}
+        {(f.title || f.body) && (
+          <div>
+            <span className="label">Preview</span>
+            <div className={`announce announce-${f.level}`} style={{ margin: "8px 0 0" }}>
+              <div className="announce-icon">!</div>
+              <div className="announce-text"><div className="announce-title">{f.title || "…"}</div>{f.body && <div className="announce-body">{f.body}</div>}</div>
+              {f.linkUrl && <span className="btn sm">{f.linkLabel || t("announce.open")}</span>}
+            </div>
+          </div>
+        )}
+        <div><button className="btn primary" disabled={busy || !f.title.trim()} onClick={publish}>{busy && <Loader2 size={14} className="spin" />} Publish</button></div>
+      </div>
+      <div className="table-wrap">
+        <table className="table">
+          <thead><tr><th>Message</th><th>To</th><th>Email</th><th>Dismissed</th><th>Visible</th><th /></tr></thead>
+          <tbody>
+            {data?.announcements?.map((a: any) => (
+              <tr key={a.id}>
+                <td style={{ maxWidth: 340 }}>
+                  <div style={{ fontWeight: 600 }} className="truncate">{a.title}</div>
+                  <div className="dim" style={{ fontSize: 12 }}>{formatDate(a.createdAt, locale)}{a.expiresAt ? ` → ${formatDate(a.expiresAt, locale, false)}` : ""}</div>
+                </td>
+                <td>{a.audience === "all" ? "All" : t(`plan.${a.audience}` as TKey)}</td>
+                <td style={{ fontSize: 12.5 }}>
+                  {a.email.state === "none" ? (
+                    <button className="btn sm ghost" onClick={() => act(() => api.post(`/api/admin/announcements/${a.id}/email`))}>Send email</button>
+                  ) : (
+                    <span className={`badge ${a.email.state === "done" ? "success" : a.email.state === "failed" ? "error" : "warning"}`}>
+                      {a.email.state === "sending" || a.email.state === "queued" ? <Loader2 size={11} className="spin" /> : null} {a.email.sent}/{a.email.total || "…"}{a.email.failed ? ` · ${a.email.failed} failed` : ""}
+                    </span>
+                  )}
+                </td>
+                <td className="mono">{a.dismissals}</td>
+                <td><label className="check"><input type="checkbox" checked={a.active} onChange={(e) => act(() => api.patch(`/api/admin/announcements/${a.id}`, { active: e.target.checked }))} /></label></td>
+                <td style={{ textAlign: "right" }}><button className="icon-btn" onClick={() => setDel(a.id)} aria-label={t("common.delete")}><Trash2 size={14} /></button></td>
+              </tr>
+            ))}
+            {data && !data.announcements.length && <tr><td colSpan={6} className="dim" style={{ textAlign: "center", padding: 24 }}>No message sent yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <Confirm open={!!del} onClose={() => setDel(null)} onConfirm={async () => { await act(() => api.del(`/api/admin/announcements/${del}`)); setDel(null); }} title={t("common.delete")} body="Delete this message for every user?" confirmLabel={t("common.delete")} cancelLabel={t("common.cancel")} danger />
+    </div>
+  );
+}
+
 function extractSrc(text: string) {
   const m = text.match(/src=["']([^"']+)["']/i);
   return (m ? m[1]! : text).trim();
@@ -595,8 +711,8 @@ function ReferralsAdmin() {
 export function Admin() {
   const { t, locale } = useI18n();
   const [tab, setTab] = useState<Tab>("overview");
-  const tabs: Tab[] = ["overview", "users", "ai", "keys", "ads", "plans", "promos", "payments", "subscriptions", "teams", "referrals", "audit"];
-  const label: Record<Tab, TKey> = { overview: "admin.overview", users: "admin.users", ai: "admin.ai", keys: "admin.keys", ads: "admin.ads", plans: "admin.plans", promos: "admin.promos", payments: "admin.payments", subscriptions: "admin.subscriptions", teams: "admin.teams", referrals: "admin.referrals", audit: "admin.audit" };
+  const tabs: Tab[] = ["overview", "users", "announcements", "ai", "keys", "ads", "plans", "promos", "payments", "subscriptions", "teams", "referrals", "audit"];
+  const label: Record<Tab, TKey> = { overview: "admin.overview", users: "admin.users", announcements: "admin.announcements", ai: "admin.ai", keys: "admin.keys", ads: "admin.ads", plans: "admin.plans", promos: "admin.promos", payments: "admin.payments", subscriptions: "admin.subscriptions", teams: "admin.teams", referrals: "admin.referrals", audit: "admin.audit" };
   return (
     <div className="content">
       <div className="page" style={{ maxWidth: 1240 }}>
@@ -606,6 +722,7 @@ export function Admin() {
         </div>
         {tab === "overview" && <Overview />}
         {tab === "users" && <Users />}
+        {tab === "announcements" && <AnnouncementsAdmin />}
         {tab === "ai" && <AiConfig />}
         {tab === "keys" && <Keys />}
         {tab === "ads" && <AdsAdmin />}

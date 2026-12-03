@@ -32,7 +32,7 @@ export function basePlans(): Record<PlanId, PlanDefinition> {
       priceUsd: 0,
       tokenLimit: e.FREE_TOKEN_LIMIT,
       resetHours: e.FREE_TOKEN_RESET_HOURS,
-      apiAccess: false,
+      apiAccess: true,
       zipUploads: false,
       voiceInput: false,
       pinning: true,
@@ -41,7 +41,7 @@ export function basePlans(): Record<PlanId, PlanDefinition> {
       promoEligible: false,
       teams: false,
       maxTeamInvites: 0,
-      apiRequestsPerMinute: 0,
+      apiRequestsPerMinute: 10,
       maxUploadMb: Math.min(10, e.MAX_UPLOAD_MB)
     },
     pro: {
