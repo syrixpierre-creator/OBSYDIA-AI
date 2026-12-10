@@ -80,6 +80,10 @@ billingRouter.post("/confirm", async (req, res) => {
 billingRouter.post("/subscriptions/:id/cancel", async (req, res) => {
   const sub = await Subscription.findOne({ _id: String(req.params.id), userId: req.user._id }).lean<any>();
   if (!sub) throw notFound("subscription_not_found");
+  if (sub.provider === "telegram") {
+    res.json({ ok: true });
+    return;
+  }
   if (sub.provider === "stripe") await cancelStripeSubscription(sub.providerSubscriptionId);
   else if (sub.provider === "paypal") await cancelPaypal(sub.providerSubscriptionId);
   await audit(req, "billing.subscription_cancel", { targetType: "subscription", targetId: sub._id });

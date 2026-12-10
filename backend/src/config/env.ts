@@ -186,6 +186,11 @@ const schema = z.object({
 
   TELEGRAM_BOT_TOKEN: z.string().optional().default(""),
   TELEGRAM_WEBHOOK_SECRET: z.string().optional().default(""),
+  TELEGRAM_GUEST_ACCOUNTS: z.string().optional().transform((v) => v === undefined || v === "" ? true : ["true", "1", "yes"].includes(v.toLowerCase())),
+  TELEGRAM_STARS_ENABLED: z.string().optional().transform((v) => v === undefined || v === "" ? true : ["true", "1", "yes"].includes(v.toLowerCase())),
+  TELEGRAM_STARS_PRO: int(250),
+  TELEGRAM_STARS_PREMIUM: int(628),
+  TELEGRAM_PLAN_DAYS: int(30),
 
   VAPID_PUBLIC_KEY: z.string().optional().default(""),
   VAPID_PRIVATE_KEY: z.string().optional().default(""),

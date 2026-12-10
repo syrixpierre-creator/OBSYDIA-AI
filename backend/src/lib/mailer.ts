@@ -25,6 +25,7 @@ function getTransport() {
 
 export async function sendEmail(to: string, kind: EmailKind, locale: "en" | "fr", data: Record<string, string>) {
   const e = env();
+  if (/\.invalid$/i.test(to.trim())) return false;
   const message = renderEmail(kind, locale, data);
   if (!mailConfigured()) {
     if (e.NODE_ENV === "production") {

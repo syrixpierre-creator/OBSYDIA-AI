@@ -324,6 +324,20 @@ All of these work out of the box except the four that need an external service:
 | Telegram bot | `TELEGRAM_BOT_TOKEN` from @BotFather (`APP_URL` must be HTTPS) | `sudo ./update.sh`; the webhook and commands are registered automatically |
 | Push notifications | nothing: VAPID keys are generated and stored on first start (or set `VAPID_*`) | On iOS, push works only from the installed app (iOS 16.4+) |
 
+### Telegram without a website account
+
+People who write to the bot without a linked account get a Telegram-only account automatically (no email, no password) on the Free plan. `/plans` shows Pro and Premium with the same token quota and reset interval as on the website, and they pay inside Telegram with Stars (currency `XTR`, no payment provider needed). A payment gives `TELEGRAM_PLAN_DAYS` days (30 by default, no auto-renewal); paying again for the same plan extends it. If the person later links a website account with `/start CODE`, their conversations, payments and any higher Telegram plan move to that account.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TELEGRAM_GUEST_ACCOUNTS` | `true` | Create Telegram-only accounts for unknown chats |
+| `TELEGRAM_STARS_ENABLED` | `true` | Sell plans with Telegram Stars |
+| `TELEGRAM_STARS_PRO` | `250` | Price of Pro in Stars (about $1.99) |
+| `TELEGRAM_STARS_PREMIUM` | `628` | Price of Premium in Stars (about $5) |
+| `TELEGRAM_PLAN_DAYS` | `30` | Days of access per payment |
+
+Bot commands: `/plans`, `/balance`, `/account`, `/new`, `/paysupport`, `/terms`. Stars payments appear in the admin payments list with provider `telegram`.
+
 Daily bonus (`DAILY_BONUS_TOKENS`, `STREAK_BONUS_TOKENS`, `STREAK_BONUS_EVERY`), memory (`MEMORY_ENABLED`, `MEMORY_MAX_ITEMS`) and search quotas (`SEARCH_FREE_DAILY`, `SEARCH_PAID_DAILY`) are tunable. The admin **Community** tab shows counts, the active services, and lets you feature or hide assistants, prompts and sites.
 
 The public API reports branded model ids (`obsydia-1`, `obsydia-1-b`, …); the underlying provider model is never exposed to users.

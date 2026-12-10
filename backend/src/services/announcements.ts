@@ -4,7 +4,7 @@ import { mailConfigured, sendEmail } from "../lib/mailer.js";
 import { logger } from "../lib/logger.js";
 
 export function audienceFilter(audience: string) {
-  const base: Record<string, unknown> = { status: "active", emailVerified: true };
+  const base: Record<string, unknown> = { status: "active", emailVerified: true, telegramOnly: { $ne: true } };
   if (audience !== "all") base.plan = audience;
   return base;
 }

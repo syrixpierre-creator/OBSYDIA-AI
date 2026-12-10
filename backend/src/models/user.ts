@@ -25,6 +25,8 @@ const userSchema = new Schema(
     lastLoginAt: { type: Date, default: null },
     lastActiveAt: { type: Date, default: null, index: true },
     stripeCustomerId: { type: String, default: null, index: true },
+    telegramOnly: { type: Boolean, default: false, index: true },
+    telegramUserId: { type: String, default: null, index: { unique: true, partialFilterExpression: { telegramUserId: { $type: "string" } } } },
     preferences: {
       theme: { type: String, default: "dark" },
       aiLanguage: { type: String, enum: ["auto", "en", "fr"], default: "auto" },

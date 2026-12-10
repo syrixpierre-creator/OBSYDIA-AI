@@ -447,6 +447,80 @@ d("telegram bot", () => {
   });
 });
 
+d("telegram stars", () => {
+  it("creates guest accounts, sells plans for Stars and merges guests into linked accounts", async () => {
+    setEnv({ TELEGRAM_BOT_TOKEN: "123:TEST" });
+    const calls: { method: string; payload: any }[] = [];
+    const realFetch = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input: any, init?: any) => {
+      const url = String(input?.url ?? input);
+      if (!url.startsWith("https://api.telegram.org/")) return realFetch(input, init);
+      const method = String(url.split("/").pop());
+      calls.push({ method, payload: init?.body ? JSON.parse(String(init.body)) : {} });
+      const result = method === "getMe" ? { username: "ObsydiaTestBot" } : true;
+      return new Response(JSON.stringify({ ok: true, result }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    try {
+      const { telegramSecret } = await import("../src/services/telegram.js");
+      const send = (update: any) => request(app).post("/api/webhooks/telegram").set("x-telegram-bot-api-secret-token", telegramSecret()).send({ update_id: 1, ...update });
+      const from = { id: 4242, first_name: "Awa", username: "awa", language_code: "fr" };
+      const msg = (extra: any) => send({ message: { message_id: 1, chat: { id: 4242, type: "private" }, from, ...extra } });
+      await msg({ text: "Bonjour" });
+      await vi.waitFor(() => expect(calls.some((c) => c.method === "sendMessage" && String(c.payload.text).includes("Echo: Bonjour"))).toBe(true), { timeout: 5000 });
+      const guest = await models.User.findOne({ telegramUserId: "4242" }).lean<any>();
+      expect(guest).toMatchObject({ telegramOnly: true, email: "tg4242@telegram.invalid", plan: "free" });
+      expect(calls.some((c) => c.method === "sendMessage" && String(c.payload.text).includes("Bienvenue"))).toBe(true);
+
+      await msg({ text: "/plans" });
+      await vi.waitFor(() => expect(calls.some((c) => c.method === "sendMessage" && c.payload.reply_markup?.inline_keyboard)).toBe(true));
+      await send({ callback_query: { id: "cb1", from, message: { chat: { id: 4242, type: "private" } }, data: "buy:pro" } });
+      await vi.waitFor(() => expect(calls.some((c) => c.method === "sendInvoice")).toBe(true));
+      const invoice = calls.find((c) => c.method === "sendInvoice")!.payload;
+      expect(invoice).toMatchObject({ currency: "XTR", prices: [{ amount: 250 }] });
+      expect(invoice.provider_token ?? "").toBe("");
+
+      await send({ pre_checkout_query: { id: "pc1", from, currency: "XTR", total_amount: 250, invoice_payload: invoice.payload } });
+      await send({ pre_checkout_query: { id: "pc2", from, currency: "XTR", total_amount: 1, invoice_payload: invoice.payload } });
+      await send({ pre_checkout_query: { id: "pc3", from: { id: 5555 }, currency: "XTR", total_amount: 250, invoice_payload: invoice.payload } });
+      await vi.waitFor(() => expect(calls.filter((c) => c.method === "answerPreCheckoutQuery")).toHaveLength(3));
+      const answers = Object.fromEntries(calls.filter((c) => c.method === "answerPreCheckoutQuery").map((c) => [c.payload.pre_checkout_query_id, c.payload.ok]));
+      expect(answers).toEqual({ pc1: true, pc2: false, pc3: false });
+
+      const paid = { currency: "XTR", total_amount: 250, invoice_payload: invoice.payload, telegram_payment_charge_id: "charge-1" };
+      await msg({ successful_payment: paid });
+      await vi.waitFor(async () => expect((await models.User.findById(guest._id).lean<any>()).plan).toBe("pro"));
+      const balance = await models.TokenBalance.findOne({ userId: guest._id }).lean<any>();
+      expect(balance).toMatchObject({ plan: "pro", allowance: 60000 });
+      expect((new Date(balance.resetAt).getTime() - new Date(balance.periodStart).getTime()) / 3600_000).toBe(7);
+      await msg({ successful_payment: paid });
+      await msg({ successful_payment: { ...paid, telegram_payment_charge_id: "charge-2" } });
+      await vi.waitFor(async () => expect(await models.Payment.countDocuments({ provider: "telegram" })).toBe(2));
+      const sub = await models.Subscription.findOne({ provider: "telegram", userId: guest._id }).lean<any>();
+      const days = (new Date(sub.currentPeriodEnd).getTime() - Date.now()) / 86400_000;
+      expect(days).toBeGreaterThan(59);
+      expect(days).toBeLessThan(61);
+      expect(sub.cancelAtPeriodEnd).toBe(true);
+      expect(new Date((await models.User.findById(guest._id).lean<any>()).planExpiresAt).getTime()).toBe(new Date(sub.currentPeriodEnd).getTime());
+
+      const { client, user } = await signup(app, "stars@example.com");
+      const link = await client.post("/api/telegram/link");
+      await msg({ text: `/start ${link.body.code}` });
+      await vi.waitFor(async () => expect((await models.User.findById(guest._id).lean<any>()).status).toBe("suspended"));
+      expect((await models.User.findById(user.id).lean<any>()).plan).toBe("pro");
+      expect(await models.Conversation.countDocuments({ userId: user.id })).toBeGreaterThan(0);
+      expect(await models.Payment.countDocuments({ userId: user.id, provider: "telegram" })).toBe(2);
+      expect((await models.TelegramLink.findOne({ chatId: "4242" }).lean<any>()).userId.toString()).toBe(user.id);
+      const overview = await client.get("/api/billing/overview");
+      const tg = overview.body.subscriptions?.find((s: any) => s.provider === "telegram");
+      expect(tg).toMatchObject({ plan: "pro", status: "active", cancelAtPeriodEnd: true });
+      expect((await client.post(`/api/billing/subscriptions/${tg.id}/cancel`)).status).toBe(200);
+      expect((await models.User.findById(user.id).lean<any>()).plan).toBe("pro");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 d("push notifications", () => {
   it("registers devices, encrypts payloads and drops expired subscriptions", async () => {
     const webpush = await import("web-push");

@@ -6,9 +6,10 @@ import { runCompletion } from "./ai/engine.js";
 import { titleFrom } from "./ai/prompt.js";
 import { buildContext } from "./chat.js";
 import { memoryPrompt, extractMemories } from "./memory.js";
-import { getAiSettings } from "./settings.js";
+import { getAiSettings, getPlan } from "./settings.js";
 import { getBalanceView } from "./tokens.js";
 import { personaPrompt } from "./persona.js";
+import { applyStarsPayment, findOrCreateGuest, invoiceFor, mergeGuestInto, planSummary, starsEnabled, starsPrice, STARS_PLANS, validateCheckout, type StarsPlan } from "./telegramBilling.js";
 
 let bot: { username: string; at: number } | null = null;
 const queues = new Map<string, Promise<void>>();
@@ -61,11 +62,14 @@ export async function setupTelegram() {
     return;
   }
   try {
-    await tg("setWebhook", { url: `${e.APP_URL.replace(/\/$/, "")}/api/webhooks/telegram`, secret_token: telegramSecret(), allowed_updates: ["message"], drop_pending_updates: false });
+    await tg("setWebhook", { url: `${e.APP_URL.replace(/\/$/, "")}/api/webhooks/telegram`, secret_token: telegramSecret(), allowed_updates: ["message", "callback_query", "pre_checkout_query"], drop_pending_updates: false });
     await tg("setMyCommands", {
       commands: [
         { command: "new", description: "Start a new conversation" },
         { command: "balance", description: "Show your token balance" },
+        { command: "plans", description: "Upgrade with Telegram Stars" },
+        { command: "account", description: "Your account and website access" },
+        { command: "paysupport", description: "Help with a payment" },
         { command: "help", description: "How to use the bot" },
         { command: "unlink", description: "Disconnect your OBSYDIA account" }
       ]
@@ -117,12 +121,15 @@ export function splitMessage(text: string, max = 3800) {
   return parts;
 }
 
-async function reply(chatId: string, text: string) {
-  for (const part of splitMessage(text)) {
+async function reply(chatId: string, text: string, markup?: Record<string, unknown>) {
+  const parts = splitMessage(text);
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    const extra = markup && i === parts.length - 1 ? { reply_markup: markup } : {};
     try {
-      await tg("sendMessage", { chat_id: chatId, text: markdownToTelegramHtml(part), parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+      await tg("sendMessage", { chat_id: chatId, text: markdownToTelegramHtml(part), parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...extra });
     } catch {
-      await tg("sendMessage", { chat_id: chatId, text: part, link_preview_options: { is_disabled: true } }).catch((err) => logger.warn({ err: err.message }, "telegram send failed"));
+      await tg("sendMessage", { chat_id: chatId, text: part, link_preview_options: { is_disabled: true }, ...extra }).catch((err) => logger.warn({ err: err.message }, "telegram send failed"));
     }
   }
 }
@@ -141,6 +148,58 @@ function limited(chatId: string) {
   list.push(now);
   recent.set(chatId, list);
   return list.length > 15;
+}
+
+const fmt = (n: number, locale?: string) => new Intl.NumberFormat(locale === "fr" ? "fr-FR" : "en-US").format(n);
+
+async function plansMessage(user: any) {
+  const locale = user.locale;
+  const days = env().TELEGRAM_PLAN_DAYS;
+  const free = await getPlan("free");
+  const lines = [t(locale, "⭐ <b>Upgrade with Telegram Stars</b>", "⭐ <b>Passer à une offre avec les Stars Telegram</b>"), ""];
+  lines.push(t(locale, `Your plan: <b>${String(user.plan).toUpperCase()}</b>`, `Votre offre : <b>${String(user.plan).toUpperCase()}</b>`) + (user.planExpiresAt && user.plan !== "free" ? t(locale, ` until ${new Date(user.planExpiresAt).toLocaleDateString("en-GB")}`, ` jusqu'au ${new Date(user.planExpiresAt).toLocaleDateString("fr-FR")}`) : ""));
+  lines.push("");
+  lines.push(t(locale, `• <b>Free</b>: ${fmt(free.tokenLimit, locale)} tokens every ${free.resetHours} h`, `• <b>Free</b> : ${fmt(free.tokenLimit, locale)} tokens toutes les ${free.resetHours} h`));
+  for (const plan of STARS_PLANS) {
+    const s = await planSummary(plan);
+    lines.push(t(locale, `• <b>${plan === "pro" ? "Pro" : "Premium"}</b>: ${fmt(s.tokens, locale)} tokens every ${s.hours} h · ⭐ ${starsPrice(plan)} for ${days} days`, `• <b>${plan === "pro" ? "Pro" : "Premium"}</b> : ${fmt(s.tokens, locale)} tokens toutes les ${s.hours} h · ⭐ ${starsPrice(plan)} pour ${days} jours`));
+  }
+  lines.push("", t(locale, "Paying again extends your current plan. No automatic renewal.", "Payer à nouveau prolonge votre offre. Aucun renouvellement automatique."));
+  const keyboard = { inline_keyboard: STARS_PLANS.map((plan) => [{ text: `⭐ ${starsPrice(plan)} · ${plan === "pro" ? "Pro" : "Premium"}`, callback_data: `buy:${plan}` }]) };
+  return { text: lines.join("\n"), keyboard };
+}
+
+async function sendPlans(chatId: string, user: any) {
+  if (!starsEnabled()) {
+    await reply(chatId, t(user.locale, `Upgrade on the website: ${appUrl("/app/billing")}`, `Passez à une offre supérieure sur le site : ${appUrl("/app/billing")}`));
+    return;
+  }
+  const m = await plansMessage(user);
+  await tg("sendMessage", { chat_id: chatId, text: m.text, parse_mode: "HTML", reply_markup: m.keyboard }).catch((err) => logger.warn({ err: err.message }, "telegram plans failed"));
+}
+
+async function handleCallback(q: any) {
+  const chatId = String(q.message?.chat?.id ?? q.from?.id ?? "");
+  const data = String(q.data || "");
+  await tg("answerCallbackQuery", { callback_query_id: q.id }).catch(() => undefined);
+  const m = data.match(/^buy:(pro|premium)$/);
+  if (!m || !chatId || q.message?.chat?.type !== "private") return;
+  const link = await TelegramLink.findOne({ chatId }).lean<any>();
+  const user = link ? await User.findById(link.userId).lean<any>() : null;
+  if (!user || user.status !== "active") return;
+  if (!starsEnabled()) return;
+  if (user.plan === "custom") {
+    await reply(chatId, t(user.locale, "You already have a Custom plan.", "Vous avez déjà une offre Sur mesure."));
+    return;
+  }
+  const invoice = await invoiceFor(m[1] as StarsPlan, user._id, user.locale);
+  await tg("sendInvoice", { chat_id: chatId, ...invoice }).catch((err) => logger.warn({ err: err.message }, "telegram invoice failed"));
+}
+
+async function handlePreCheckout(q: any) {
+  const problem = await validateCheckout(q).catch(() => "error");
+  const lang = String(q.from?.language_code || "").startsWith("fr") ? "fr" : "en";
+  await tg("answerPreCheckoutQuery", problem ? { pre_checkout_query_id: q.id, ok: false, error_message: t(lang, "This offer is no longer valid. Send /plans to get a new one.", "Cette offre n'est plus valable. Envoyez /plans pour en obtenir une nouvelle.") } : { pre_checkout_query_id: q.id, ok: true }).catch((err) => logger.warn({ err: err.message }, "telegram pre-checkout answer failed"));
 }
 
 async function handleChat(link: any, user: any, text: string) {
@@ -175,7 +234,10 @@ async function handleChat(link: any, user: any, text: string) {
     const e = err as any;
     await Message.updateOne({ _id: assistant._id }, { $set: { status: "error", error: e.code || "error" } });
     if (e.code === "insufficient_tokens") {
-      await reply(chatId, t(locale, `You have run out of tokens. They reset automatically, or upgrade your plan: ${appUrl("/app/billing")}`, `Vous n'avez plus de tokens. Ils se rechargent automatiquement, ou passez à une offre supérieure : ${appUrl("/app/billing")}`));
+      const b = await getBalanceView(user._id).catch(() => null);
+      const when = b ? new Date(b.resetAt).toLocaleString(locale === "fr" ? "fr-FR" : "en-GB", { dateStyle: "short", timeStyle: "short" }) : "";
+      await reply(chatId, t(locale, `You have run out of tokens. They reset ${when ? `on ${when} (UTC)` : "automatically"}.`, `Vous n'avez plus de tokens. Ils se rechargent ${when ? `le ${when} (UTC)` : "automatiquement"}.`));
+      await sendPlans(chatId, user);
     } else {
       logger.warn({ err: e.message, code: e.code }, "telegram completion failed");
       await reply(chatId, t(locale, "Sorry, something went wrong. Please try again in a moment.", "Désolé, une erreur est survenue. Réessayez dans un instant."));
@@ -199,8 +261,10 @@ async function handleUpdate(update: any) {
       await reply(chatId, t(lang, `This link has expired. Generate a new one in ${appUrl("/app/settings")}`, `Ce lien a expiré. Générez-en un nouveau dans ${appUrl("/app/settings")}`));
       return;
     }
+    const previous = await TelegramLink.findOne({ chatId }).lean<any>();
     await TelegramLink.deleteMany({ $or: [{ userId: code.userId }, { chatId }] });
     await TelegramLink.create({ userId: code.userId, chatId, username: String(msg.from?.username || "") });
+    if (previous && String(previous.userId) !== String(code.userId)) await mergeGuestInto(previous.userId, code.userId).catch((err) => logger.warn({ err: err.message }, "guest merge failed"));
     const user = await User.findById(code.userId).lean<any>();
     await reply(
       chatId,
@@ -212,7 +276,24 @@ async function handleUpdate(update: any) {
     );
     return;
   }
-  const link = await TelegramLink.findOne({ chatId }).lean<any>();
+  let link = await TelegramLink.findOne({ chatId }).lean<any>();
+  if (!link && env().TELEGRAM_GUEST_ACCOUNTS && msg.from?.id && String(msg.from.id) === chatId && !msg.from.is_bot) {
+    const guest = await findOrCreateGuest(msg.from, lang);
+    if (guest && guest.status === "active") {
+      await TelegramLink.deleteMany({ $or: [{ userId: guest._id }, { chatId }] });
+      link = (await TelegramLink.create({ userId: guest._id, chatId, username: String(msg.from?.username || "") })).toObject();
+      const free = await getPlan("free");
+      await reply(
+        chatId,
+        t(
+          lang,
+          `👋 Welcome to OBSYDIA AI!\n\nYour account is ready, no sign-up needed. You get ${fmt(free.tokenLimit, lang)} free tokens every ${free.resetHours} h.\n\nJust send a message to chat.\n/plans — more tokens with Telegram Stars ⭐\n/balance — your tokens · /new — new conversation\n\nAlready have an account on the website? Connect it in ${appUrl("/app/settings")} → App & connections → Telegram.`,
+          `👋 Bienvenue sur OBSYDIA AI !\n\nVotre compte est prêt, sans inscription. Vous avez ${fmt(free.tokenLimit, lang)} tokens gratuits toutes les ${free.resetHours} h.\n\nEnvoyez simplement un message pour discuter.\n/plans — plus de tokens avec les Stars Telegram ⭐\n/balance — vos tokens · /new — nouvelle conversation\n\nVous avez déjà un compte sur le site ? Reliez-le dans ${appUrl("/app/settings")} → App et connexions → Telegram.`
+        )
+      );
+      if (/^\/start(@\w+)?$/.test(text)) return;
+    }
+  }
   if (!link) {
     await reply(
       chatId,
@@ -230,8 +311,34 @@ async function handleUpdate(update: any) {
     return;
   }
   const locale = user.locale;
+  if (msg.successful_payment) {
+    const done = await applyStarsPayment(msg.successful_payment, chatId);
+    if (done) {
+      const s = await planSummary(done.plan);
+      const until = done.periodEnd.toLocaleDateString(locale === "fr" ? "fr-FR" : "en-GB");
+      await reply(chatId, t(locale, `✅ Thank you! Your ${done.plan === "pro" ? "Pro" : "Premium"} plan is active until ${until}: ${fmt(s.tokens, locale)} tokens every ${s.hours} h.`, `✅ Merci ! Votre offre ${done.plan === "pro" ? "Pro" : "Premium"} est active jusqu'au ${until} : ${fmt(s.tokens, locale)} tokens toutes les ${s.hours} h.`));
+    }
+    return;
+  }
   if (/^\/start(@\w+)?$/.test(text) || /^\/help(@\w+)?$/.test(text)) {
-    await reply(chatId, t(locale, "Send any message to chat with OBSYDIA AI.\n/new — new conversation\n/balance — token balance\n/unlink — disconnect this Telegram account", "Envoyez un message pour discuter avec OBSYDIA AI.\n/new — nouvelle conversation\n/balance — solde de tokens\n/unlink — déconnecter ce compte Telegram"));
+    await reply(chatId, t(locale, "Send any message to chat with OBSYDIA AI.\n/new — new conversation\n/balance — token balance\n/plans — upgrade with Telegram Stars ⭐\n/account — your account\n/paysupport — help with a payment" + (user.telegramOnly ? "" : "\n/unlink — disconnect this Telegram account"), "Envoyez un message pour discuter avec OBSYDIA AI.\n/new — nouvelle conversation\n/balance — solde de tokens\n/plans — offres avec les Stars Telegram ⭐\n/account — votre compte\n/paysupport — aide pour un paiement" + (user.telegramOnly ? "" : "\n/unlink — déconnecter ce compte Telegram")));
+    return;
+  }
+  if (/^\/(plans|buy|upgrade|premium)(@\w+)?$/.test(text)) {
+    await sendPlans(chatId, user);
+    return;
+  }
+  if (/^\/account(@\w+)?$/.test(text)) {
+    await reply(
+      chatId,
+      user.telegramOnly
+        ? t(locale, `👤 Telegram account · plan ${String(user.plan).toUpperCase()}\n\nYour account lives here on Telegram. To also use the website, create an account at ${appUrl("/register")}, then connect it in Settings → App & connections → Telegram. Your conversations and your Stars plan move to it automatically.`, `👤 Compte Telegram · offre ${String(user.plan).toUpperCase()}\n\nVotre compte existe ici sur Telegram. Pour utiliser aussi le site, créez un compte sur ${appUrl("/register")}, puis reliez-le dans Paramètres → App et connexions → Telegram. Vos discussions et votre offre Stars y sont transférées automatiquement.`)
+        : t(locale, `👤 Connected as ${user.name} · plan ${String(user.plan).toUpperCase()}\nManage your account: ${appUrl("/app/settings")}`, `👤 Connecté en tant que ${user.name} · offre ${String(user.plan).toUpperCase()}\nGérer votre compte : ${appUrl("/app/settings")}`)
+    );
+    return;
+  }
+  if (/^\/(paysupport|terms)(@\w+)?$/.test(text)) {
+    await reply(chatId, t(locale, `💬 Payment help: write to ${env().APP_EMAIL} with your Telegram username and the payment date. Plans bought with Stars give the listed tokens for the listed period and are not renewed automatically. Terms: ${appUrl("/pricing")}`, `💬 Aide paiement : écrivez à ${env().APP_EMAIL} avec votre nom Telegram et la date du paiement. Les offres achetées en Stars donnent les tokens indiqués pour la durée indiquée et ne se renouvellent pas automatiquement. Conditions : ${appUrl("/pricing")}`));
     return;
   }
   if (/^\/new(@\w+)?$/.test(text)) {
@@ -246,6 +353,10 @@ async function handleUpdate(update: any) {
     return;
   }
   if (/^\/unlink(@\w+)?$/.test(text)) {
+    if (user.telegramOnly) {
+      await reply(chatId, t(locale, "This account only exists on Telegram, so it cannot be disconnected. Use /account to move it to a website account.", "Ce compte n'existe que sur Telegram, il ne peut pas être déconnecté. Utilisez /account pour le transférer vers un compte du site."));
+      return;
+    }
     await TelegramLink.deleteOne({ _id: link._id });
     await reply(chatId, t(locale, "Disconnected. You can reconnect anytime from Settings.", "Déconnecté. Vous pouvez vous reconnecter depuis les Paramètres."));
     return;
@@ -258,6 +369,8 @@ async function handleUpdate(update: any) {
 }
 
 export function enqueueUpdate(update: any) {
+  if (update?.pre_checkout_query) return handlePreCheckout(update.pre_checkout_query).catch((err) => logger.warn({ err: (err as Error).message }, "telegram pre-checkout failed"));
+  if (update?.callback_query) return handleCallback(update.callback_query).catch((err) => logger.warn({ err: (err as Error).message }, "telegram callback failed"));
   const chatId = String(update?.message?.chat?.id ?? "none");
   const prev = queues.get(chatId) || Promise.resolve();
   const next = prev

@@ -4,7 +4,7 @@ const subscriptionSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
     plan: { type: String, enum: ["pro", "premium", "custom"], required: true },
-    provider: { type: String, enum: ["stripe", "paypal", "manual"], required: true },
+    provider: { type: String, enum: ["stripe", "paypal", "manual", "telegram"], required: true },
     providerSubscriptionId: { type: String, required: true },
     status: {
       type: String,
@@ -27,7 +27,7 @@ const paymentSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
     subscriptionId: { type: Schema.Types.ObjectId, ref: "Subscription", default: null },
-    provider: { type: String, enum: ["stripe", "paypal"], required: true },
+    provider: { type: String, enum: ["stripe", "paypal", "telegram"], required: true },
     providerPaymentId: { type: String, required: true },
     amountCents: { type: Number, required: true },
     currency: { type: String, default: "usd" },

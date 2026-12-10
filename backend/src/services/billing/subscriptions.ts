@@ -9,7 +9,7 @@ const GRACE_MS = 3 * 86400_000;
 export async function activateSubscription(input: {
   userId: unknown;
   plan: "pro" | "premium";
-  provider: "stripe" | "paypal";
+  provider: "stripe" | "paypal" | "telegram";
   providerSubscriptionId: string;
   currentPeriodEnd: Date | null;
   promoCodeId?: unknown;
@@ -80,7 +80,7 @@ export async function updateSubscriptionStatus(
 
 export async function recordPayment(input: {
   userId: unknown;
-  provider: "stripe" | "paypal";
+  provider: "stripe" | "paypal" | "telegram";
   providerPaymentId: string;
   amountCents: number;
   currency: string;
