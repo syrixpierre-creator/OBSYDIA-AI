@@ -21,7 +21,17 @@ OBSYDIA AI is a full-stack AI workspace: streaming conversations, an AI coding a
 <img src="docs/screenshots/23-mobile-landing.png" width="200"> <img src="docs/screenshots/24-mobile-chat.png" width="200"> <img src="docs/screenshots/25-mobile-sidebar.png" width="200">
 </p>
 
-All 26 screenshots are in [`docs/screenshots`](docs/screenshots). They were captured from the real application (real MongoDB, auth, token accounting, project engine, ZIP packaging and sandboxed preview). The AI replies shown came from a local OpenAI-compatible stand-in, because the AI provider API was not reachable from the build sandbox.
+<p align="center">
+<img src="docs/screenshots/54-mobile-install-prompt.png" width="200"> <img src="docs/screenshots/55-mobile-install-steps-ios.png" width="200"> <img src="docs/screenshots/56-mobile-sidebar-narrow.png" width="200">
+</p>
+
+| | |
+|---|---|
+| ![Web search with sources](docs/screenshots/41-chat-web-search.png) | ![Generated PDF document](docs/screenshots/43-chat-document-pdf.png) |
+| ![Custom assistant](docs/screenshots/49-assistant-chat.png) | ![Rewards and streaks](docs/screenshots/46-rewards.png) |
+| ![Prompt library](docs/screenshots/50-prompt-library.png) | ![Public shared conversation](docs/screenshots/45-public-share.png) |
+
+All screenshots are in [`docs/screenshots`](docs/screenshots). They were captured from the real application (real MongoDB, auth, token accounting, project engine, ZIP packaging and sandboxed preview). The AI replies shown came from a local OpenAI-compatible stand-in, because the AI provider API was not reachable from the build sandbox.
 
 ---
 
@@ -44,7 +54,8 @@ All 26 screenshots are in [`docs/screenshots`](docs/screenshots). They were capt
 15. [Local development and tests](#local-development-and-tests)
 16. [Security](#security)
 17. [Troubleshooting](#troubleshooting)
-18. [Français — résumé](#français--résumé)
+18. [Community and engagement features](#community-and-engagement-features)
+19. [Français — résumé](#français--résumé)
 
 ---
 
@@ -64,6 +75,17 @@ All 26 screenshots are in [`docs/screenshots`](docs/screenshots). They were capt
 | **Growth** | Referral links; 10,000 bonus tokens per 5 verified referrals, granted exactly once (unique milestone index); self/duplicate/same-network referrals rejected; promo codes (percent/fixed, plan restrictions, expiry, max uses, history) |
 | **Teams** | Premium owner + up to 3 invited members (enforced server-side, counting pending invites), email-bound invitations, editor/viewer roles, shared projects. Tokens stay individual |
 | **Admin** | Stats, users (search, plan, role, suspend/reactivate, token adjustments), AI configuration, unlimited AI provider key manager (add/test/enable/disable/remove, health, cooldowns, usage, last error), plans & limits, promo codes, payments, subscriptions, teams, referrals, audit log |
+| **Assistants** | Custom assistants (name, emoji, colour, instructions, up to 4 starters, up to 5 knowledge files). Private, link-shared (`/a/<slug>`, every plan) or listed in the public gallery (Premium and Custom). Usage counters, admin feature/hide |
+| **Sharing** | Read-only public link for any conversation (`/s/<slug>`), Open Graph preview, view counter, WhatsApp/Telegram/native share, sign-up CTA carrying the author's referral code |
+| **Web search** | Optional per message, Tavily, Brave or SearXNG, numbered citations and source chips, daily quota per plan |
+| **Memory** | Durable facts learned from chat (opt-out per user), view/add/delete/clear in Settings, capped per user |
+| **Documents** | PDF, Word, PowerPoint and Excel files generated from a prompt and downloadable from the chat |
+| **Publishing** | One-click publish of a static project to `<slug>.<your-domain>` with automatic HTTPS (Caddy on-demand TLS), badge on Free, limits per plan |
+| **Rewards** | Daily bonus, 7-day streak bonus, 13 badges, leaderboards (streaks, referrers, prompt creators) |
+| **Prompt library** | Community prompts by category, likes, featured by admins, one-click use |
+| **Mobile app (PWA)** | Installable on iPhone/iPad (Safari → Share → Add to Home Screen), Android (Chrome WebAPK) and desktop. Install prompt on first visit, offline shell, splash screens, push notifications (announcements, streak reminders) |
+| **Voice** | Browser dictation for every plan, hands-free voice mode (speak → answer read aloud) |
+| **Telegram** | Link your account to the bot and chat from Telegram with your own token balance |
 | **i18n** | Entire UI, errors and transactional emails in English and French; AI replies in the user's language |
 | **Deployment** | Docker image, Compose stack (app + MongoDB 7 + Caddy with automatic HTTPS), idempotent installer, update/backup/restore/healthcheck scripts, `render.yaml`, GitHub Actions CI |
 
@@ -289,6 +311,21 @@ MONGODB_TEST_URI=mongodb://127.0.0.1:27017/obsydia-test npm test
 | Preview shows "not previewable" | The project has no HTML entry; ask OBSYDIA to "add a preview page" |
 
 ---
+
+## Community and engagement features
+
+All of these work out of the box except the four that need an external service:
+
+| Feature | What to set in `.env` | Then |
+|---|---|---|
+| Web search | `TAVILY_API_KEY` (free tier at tavily.com) **or** `BRAVE_SEARCH_API_KEY` **or** `SEARXNG_URL` | `sudo ./update.sh` |
+| Published websites | `SITES_BASE_DOMAIN=example.com` and a DNS record `*` (A) → your server IP | `sudo ./update.sh` (Caddy reloads; certificates are issued on first visit, only for slugs that exist) |
+| Telegram bot | `TELEGRAM_BOT_TOKEN` from @BotFather (`APP_URL` must be HTTPS) | `sudo ./update.sh`; the webhook and commands are registered automatically |
+| Push notifications | nothing: VAPID keys are generated and stored on first start (or set `VAPID_*`) | On iOS, push works only from the installed app (iOS 16.4+) |
+
+Daily bonus (`DAILY_BONUS_TOKENS`, `STREAK_BONUS_TOKENS`, `STREAK_BONUS_EVERY`), memory (`MEMORY_ENABLED`, `MEMORY_MAX_ITEMS`) and search quotas (`SEARCH_FREE_DAILY`, `SEARCH_PAID_DAILY`) are tunable. The admin **Community** tab shows counts, the active services, and lets you feature or hide assistants, prompts and sites.
+
+The public API reports branded model ids (`obsydia-1`, `obsydia-1-b`, …); the underlying provider model is never exposed to users.
 
 ## Français — résumé
 

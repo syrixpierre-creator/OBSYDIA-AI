@@ -22,6 +22,7 @@ echo "▸ Rebuilding"
 docker compose build --pull app
 echo "▸ Restarting (volumes are preserved)"
 docker compose up -d --remove-orphans
+docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile </dev/null >/dev/null 2>&1 || docker compose restart caddy >/dev/null 2>&1 || true
 for i in $(seq 1 60); do
   if docker compose exec -T app node </dev/null -e "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
     echo "✓ Update complete — application healthy ($NEW)"

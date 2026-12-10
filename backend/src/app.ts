@@ -26,7 +26,16 @@ import { referralsRouter, teamsRouter } from "./routes/growth.js";
 import { adminRouter } from "./routes/admin.js";
 import { publicRouter } from "./routes/public.js";
 import { announcementsRouter } from "./routes/announcements.js";
+import { rewardsRouter } from "./routes/rewards.js";
+import { pushRouter } from "./routes/push.js";
+import { memoryRouter } from "./routes/memory.js";
+import { assistantsRouter } from "./routes/assistants.js";
+import { promptsRouter } from "./routes/prompts.js";
+import { sitesRouter } from "./routes/sites.js";
+import { telegramRouter, telegramWebhookRouter } from "./routes/telegram.js";
+import { serveSite } from "./services/sites.js";
 import { adsActiveSync, getAds } from "./services/ads.js";
+import { pageMeta, withMeta } from "./services/pageMeta.js";
 
 const startedAt = Date.now();
 
@@ -101,6 +110,8 @@ export function createApp() {
   app.disable("x-powered-by");
   app.set("trust proxy", e.TRUST_PROXY);
 
+  app.use(serveSite);
+
   app.get("/health", (_req, res) => {
     const ok = dbReady();
     res.status(ok ? 200 : 503).json({ status: ok ? "ok" : "degraded", database: ok ? "connected" : "disconnected", uptimeSeconds: Math.round((Date.now() - startedAt) / 1000) });
@@ -138,6 +149,7 @@ export function createApp() {
   );
   app.use(compression({ filter: (req, res) => !String(res.getHeader("Content-Type") || "").includes("text/event-stream") && compression.filter(req, res) }));
   app.use(cors);
+  app.use("/api/webhooks/telegram", telegramWebhookRouter);
   app.use("/api/webhooks", webhooksRouter);
   app.use("/api/v1", apiV1Router);
   app.use("/preview", previewRouter);
@@ -158,6 +170,13 @@ export function createApp() {
   app.use("/api/referrals", referralsRouter);
   app.use("/api/teams", teamsRouter);
   app.use("/api/announcements", announcementsRouter);
+  app.use("/api/rewards", rewardsRouter);
+  app.use("/api/push", pushRouter);
+  app.use("/api/memory", memoryRouter);
+  app.use("/api/assistants", assistantsRouter);
+  app.use("/api/prompts", promptsRouter);
+  app.use("/api/sites", sitesRouter);
+  app.use("/api/telegram", telegramRouter);
   app.use("/api/admin", adminRouter);
   app.use("/api", (_req, _res, next) => next(new AppError(404, "not_found", "Endpoint not found")));
 
@@ -176,9 +195,10 @@ export function createApp() {
       })
     );
     const indexHtml = fs.readFileSync(path.join(staticDir, "index.html"), "utf8");
-    app.get(/^(?!\/api|\/preview|\/health).*/, (_req, res) => {
+    app.get(/^(?!\/api|\/preview|\/health).*/, async (req, res) => {
       res.setHeader("Cache-Control", "no-cache");
-      res.type("html").send(indexHtml);
+      const meta = await pageMeta(req.path).catch(() => null);
+      res.type("html").send(meta ? withMeta(indexHtml, meta) : indexHtml);
     });
   }
 

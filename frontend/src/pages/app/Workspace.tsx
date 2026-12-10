@@ -10,13 +10,15 @@ import { markdown } from "@codemirror/lang-markdown";
 import { python } from "@codemirror/lang-python";
 import {
   ArrowLeft, ChevronDown, ChevronRight, File, FilePlus, Folder, FolderOpen, Monitor, Tablet, Smartphone, RefreshCw, Maximize2, ExternalLink,
-  Download, History, Save, Trash2, Loader2, Sparkles, X, AlertTriangle, CheckCircle2, Eye, Code2, Share2, Square, Pencil, MoreHorizontal, Files
+  Download, History, Save, Trash2, Loader2, Sparkles, X, AlertTriangle, CheckCircle2, Eye, Code2, Share2, Square, Pencil, MoreHorizontal, Files, Globe2
 } from "lucide-react";
 import { api, formatBytes, formatDate } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
 import { useToast } from "../../components/Toast";
 import { Confirm, Modal } from "../../components/Modal";
 import { downloadVersion } from "../../components/ProjectCard";
+import { PublishDialog } from "../../components/PublishDialog";
+import { useSession } from "../../lib/session";
 
 interface FileInfo { path: string; size: number; binary: boolean; }
 interface TreeNode { name: string; path: string; children?: TreeNode[]; file?: FileInfo; }
@@ -92,6 +94,9 @@ export function Workspace() {
   const navigate = useNavigate();
   const { t, locale, errorText } = useI18n();
   const toast = useToast();
+  const { config } = useSession();
+  const sitesOn = Boolean(config?.features?.sites);
+  const [publishOpen, setPublishOpen] = useState(false);
   const [data, setData] = useState<any>(null);
   const [active, setActive] = useState<string | null>(null);
   const [content, setContent] = useState<string>("");
@@ -307,6 +312,9 @@ export function Workspace() {
         {busy && canWrite && <button className="btn sm ghost" onClick={() => api.post(`/api/projects/${id}/cancel`).then(load)}><Square size={12} /> {t("project.cancel")}</button>}
         {showPreviewPane && <button className="btn sm show-md-only" onClick={() => setMobileView(mobileView === "preview" ? "code" : "preview")}><Eye size={14} /> {t("project.preview")}</button>}
         <button className="btn sm hide-xs" onClick={() => setShowVersions(true)}><History size={14} /> {t("project.versions")}</button>
+        {project.role === "owner" && project.previewable && latest && sitesOn && (
+          <button className="btn sm" onClick={() => setPublishOpen(true)}><Globe2 size={14} /> <span className="hide-xs">{t("sites.publish")}</span></button>
+        )}
         {latest && (
           <button className="btn sm primary" onClick={() => downloadVersion(id!, latest).catch((e) => toast(errorText(e), "error"))}>
             <Download size={14} /> <span className="hide-xs">{t("project.download")}</span>
@@ -464,6 +472,7 @@ export function Workspace() {
         cancelLabel={t("common.cancel")}
         danger
       />
+      {project.role === "owner" && <PublishDialog projectId={id!} projectName={project.name} open={publishOpen} onClose={() => setPublishOpen(false)} />}
       <Confirm open={restore !== null} onClose={() => setRestore(null)} onConfirm={doRestore} title={t("project.restore")} body={t("project.restoreConfirm", { n: restore ?? "" })} confirmLabel={t("project.restore")} cancelLabel={t("common.cancel")} />
     </div>
   );

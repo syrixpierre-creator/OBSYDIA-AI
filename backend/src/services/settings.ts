@@ -1,6 +1,7 @@
 import { env } from "../config/env.js";
 import { providerConfig } from "../config/provider.js";
 import { AdminSetting } from "../models/index.js";
+import { rememberModels } from "./ai/models.js";
 import { applyOverrides, basePlans, type PlanDefinition, type PlanId, type PlanOverrides } from "../config/plans.js";
 
 export interface AiSettings {
@@ -64,6 +65,10 @@ async function readSetting<T>(key: string): Promise<T | null> {
   return value;
 }
 
+export async function readSettingRaw<T>(key: string): Promise<T | null> {
+  return readSetting<T>(key);
+}
+
 export async function writeSetting(key: string, value: unknown, userId?: unknown) {
   await AdminSetting.updateOne({ key }, { $set: { value, updatedBy: userId ?? null } }, { upsert: true });
   cache.delete(key);
@@ -91,6 +96,7 @@ export async function getAiSettings(): Promise<AiSettings> {
     (merged as any)[k] = k === "capabilities" || k === "welcomeSubtitle" || k === "suggestions" ? { ...(base as any)[k], ...(v as object) } : v;
   }
   if (!merged.models.includes(merged.model)) merged.models = [merged.model, ...merged.models];
+  rememberModels(merged.model, merged.models);
   return merged;
 }
 

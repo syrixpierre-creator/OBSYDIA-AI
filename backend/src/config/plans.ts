@@ -18,6 +18,11 @@ export interface PlanDefinition {
   maxTeamInvites: number;
   apiRequestsPerMinute: number;
   maxUploadMb: number;
+  maxAssistants: number;
+  publicAssistants: boolean;
+  webSearchPerDay: number;
+  maxSites: number;
+  siteBadge: boolean;
 }
 
 export interface PlanOverrides {
@@ -42,7 +47,12 @@ export function basePlans(): Record<PlanId, PlanDefinition> {
       teams: false,
       maxTeamInvites: 0,
       apiRequestsPerMinute: 10,
-      maxUploadMb: Math.min(10, e.MAX_UPLOAD_MB)
+      maxUploadMb: Math.min(10, e.MAX_UPLOAD_MB),
+      maxAssistants: 3,
+      publicAssistants: false,
+      webSearchPerDay: e.SEARCH_FREE_DAILY,
+      maxSites: e.SITES_FREE_LIMIT,
+      siteBadge: true
     },
     pro: {
       id: "pro",
@@ -59,7 +69,12 @@ export function basePlans(): Record<PlanId, PlanDefinition> {
       teams: false,
       maxTeamInvites: 0,
       apiRequestsPerMinute: 30,
-      maxUploadMb: e.MAX_UPLOAD_MB
+      maxUploadMb: e.MAX_UPLOAD_MB,
+      maxAssistants: 15,
+      publicAssistants: false,
+      webSearchPerDay: e.SEARCH_PAID_DAILY,
+      maxSites: 10,
+      siteBadge: false
     },
     premium: {
       id: "premium",
@@ -76,7 +91,12 @@ export function basePlans(): Record<PlanId, PlanDefinition> {
       teams: true,
       maxTeamInvites: e.MAX_TEAM_INVITES,
       apiRequestsPerMinute: 120,
-      maxUploadMb: e.MAX_UPLOAD_MB
+      maxUploadMb: e.MAX_UPLOAD_MB,
+      maxAssistants: 50,
+      publicAssistants: true,
+      webSearchPerDay: e.SEARCH_PAID_DAILY * 3,
+      maxSites: 50,
+      siteBadge: false
     },
     custom: {
       id: "custom",
@@ -93,7 +113,12 @@ export function basePlans(): Record<PlanId, PlanDefinition> {
       teams: true,
       maxTeamInvites: e.MAX_TEAM_INVITES,
       apiRequestsPerMinute: 600,
-      maxUploadMb: e.MAX_UPLOAD_MB
+      maxUploadMb: e.MAX_UPLOAD_MB,
+      maxAssistants: 200,
+      publicAssistants: true,
+      webSearchPerDay: e.SEARCH_PAID_DAILY * 10,
+      maxSites: 200,
+      siteBadge: false
     }
   };
 }

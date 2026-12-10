@@ -11,6 +11,8 @@ import { resumePendingAnnouncementEmails } from "./services/announcements.js";
 import { ensureInitialAdmin } from "./services/bootstrap.js";
 import { closeRedis } from "./lib/rateLimit.js";
 import { Project } from "./models/index.js";
+import { sendStreakReminders } from "./services/push.js";
+import { setupTelegram } from "./services/telegram.js";
 
 async function main() {
   let e;
@@ -45,6 +47,9 @@ async function main() {
   setTimeout(() => void resumePendingAnnouncementEmails().catch(() => undefined), 15_000).unref();
   const emailSweeper = setInterval(() => void resumePendingAnnouncementEmails().catch((err) => logger.warn({ err: err.message }, "announcement email sweep failed")), 15 * 60_000);
   emailSweeper.unref();
+  const pushSweeper = setInterval(() => void sendStreakReminders().catch((err) => logger.warn({ err: err.message }, "streak reminder sweep failed")), 30 * 60_000);
+  pushSweeper.unref();
+  setTimeout(() => void setupTelegram().catch(() => undefined), 5_000).unref();
 
   let stopping = false;
   const shutdown = async (signal: string) => {
@@ -53,6 +58,7 @@ async function main() {
     logger.info({ signal }, "shutting down");
     clearInterval(sweeper);
     clearInterval(emailSweeper);
+    clearInterval(pushSweeper);
     const force = setTimeout(() => process.exit(1), 15_000);
     force.unref();
     server.close(async () => {

@@ -60,7 +60,7 @@ export function Docs() {
   const tr = (x: L) => (locale === "fr" ? x.fr : x.en);
   const ts = (x: { en: string; fr: string }) => (locale === "fr" ? x.fr : x.en);
   const base = `${typeof window !== "undefined" ? window.location.origin : config?.app.url}/api/v1`;
-  const model = config?.ai.model || "qwen/qwen3.8-omni-flash:free";
+  const model = config?.ai.model || "obsydia-1";
   const nav: [string, L][] = [
     ["overview", { en: "Overview", fr: "Présentation" }],
     ["auth", { en: "Authentication", fr: "Authentification" }],
@@ -345,7 +345,7 @@ curl ${base}/chat \\
   "data": [{
     "id": "${model}",
     "object": "model",
-    "owned_by": "${config?.ai.provider || "deepseek"}",
+    "owned_by": "obsydia",
     "default": true,
     "capabilities": { "streaming": true, "vision": false, "audio": false, "tools": false }
   }]

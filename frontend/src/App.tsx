@@ -10,6 +10,7 @@ import { ChatPage } from "./pages/app/Chat";
 import { InviteAccept } from "./pages/Invite";
 import { SocialBar } from "./components/Ads";
 import { CommunityPrompt } from "./components/Community";
+import { InstallPrompt } from "./components/InstallPrompt";
 
 const Docs = lazy(() => import("./pages/Docs").then((m) => ({ default: m.Docs })));
 const Projects = lazy(() => import("./pages/app/Projects").then((m) => ({ default: m.Projects })));
@@ -20,6 +21,11 @@ const Referrals = lazy(() => import("./pages/app/Referrals").then((m) => ({ defa
 const Team = lazy(() => import("./pages/app/Team").then((m) => ({ default: m.Team })));
 const Settings = lazy(() => import("./pages/app/Settings").then((m) => ({ default: m.Settings })));
 const PricingApp = lazy(() => import("./pages/Pricing").then((m) => ({ default: m.PricingApp })));
+const Rewards = lazy(() => import("./pages/app/Rewards").then((m) => ({ default: m.Rewards })));
+const Assistants = lazy(() => import("./pages/app/Assistants").then((m) => ({ default: m.Assistants })));
+const Prompts = lazy(() => import("./pages/app/Prompts").then((m) => ({ default: m.Prompts })));
+const PublicShare = lazy(() => import("./pages/PublicShare").then((m) => ({ default: m.PublicShare })));
+const PublicAssistant = lazy(() => import("./pages/PublicShare").then((m) => ({ default: m.PublicAssistant })));
 const Admin = lazy(() => import("./pages/admin/Admin").then((m) => ({ default: m.Admin })));
 
 export function Spinner() {
@@ -47,6 +53,7 @@ export function App() {
     <Suspense fallback={<Spinner />}>
       <SocialBar />
       <CommunityPrompt />
+      <InstallPrompt />
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/pricing" element={<PricingPublic />} />
@@ -58,6 +65,8 @@ export function App() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/invite/:token" element={<InviteAccept />} />
+        <Route path="/s/:slug" element={<PublicShare />} />
+        <Route path="/a/:slug" element={<PublicAssistant />} />
         <Route
           path="/app"
           element={
@@ -76,6 +85,9 @@ export function App() {
           <Route path="referrals" element={<Referrals />} />
           <Route path="team" element={<Team />} />
           <Route path="settings" element={<Settings />} />
+          <Route path="rewards" element={<Rewards />} />
+          <Route path="assistants" element={<Assistants />} />
+          <Route path="prompts" element={<Prompts />} />
           <Route
             path="admin"
             element={

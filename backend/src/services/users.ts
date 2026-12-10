@@ -43,7 +43,7 @@ export function publicUser(u: any) {
     referralCode: u.referralCode,
     hasPassword: Boolean(u.passwordHash),
     googleLinked: Boolean(u.googleId),
-    preferences: u.preferences,
+    preferences: { aiLanguage: u.preferences?.aiLanguage || "auto", memory: u.preferences?.memory !== false },
     createdAt: u.createdAt
   };
 }

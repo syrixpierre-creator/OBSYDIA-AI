@@ -99,3 +99,14 @@ export async function resumePendingAnnouncementEmails() {
     .lean<any[]>();
   for (const p of pending) await sendAnnouncementEmails(String(p._id));
 }
+
+export async function pushAnnouncement(id: string) {
+  const a = await Announcement.findById(id).lean<any>();
+  if (!a || !a.active) return 0;
+  const { pushToUsers } = await import("./push.js");
+  const { PushSubscription } = await import("../models/index.js");
+  const subscribed = await PushSubscription.distinct("userId");
+  if (!subscribed.length) return 0;
+  const users = await User.find({ ...audienceFilter(a.audience), _id: { $in: subscribed } }).select("_id").lean<any[]>();
+  return pushToUsers(users.map((u) => u._id), { title: a.title, body: String(a.body).slice(0, 180), url: a.linkUrl && a.linkUrl.startsWith("/") ? a.linkUrl : "/app", tag: `announcement-${id}` });
+}

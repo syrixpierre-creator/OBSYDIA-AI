@@ -16,7 +16,7 @@ export interface User {
   referralCode: string;
   hasPassword: boolean;
   googleLinked: boolean;
-  preferences: { aiLanguage: "auto" | "en" | "fr" };
+  preferences: { aiLanguage: "auto" | "en" | "fr"; memory?: boolean };
   createdAt: string;
 }
 
@@ -35,6 +35,11 @@ export interface PlanInfo {
   maxTeamInvites: number;
   apiRequestsPerMinute: number;
   maxUploadMb: number;
+  maxAssistants?: number;
+  publicAssistants?: boolean;
+  webSearchPerDay?: number;
+  maxSites?: number;
+  siteBadge?: boolean;
 }
 
 export interface PublicConfig {
@@ -46,6 +51,7 @@ export interface PublicConfig {
   referral: { required: number; rewardTokens: number };
   plans: PlanInfo[];
   limits: { maxUploadMb: number };
+  features?: { webSearch: boolean; telegram: boolean; sites: boolean; sitesBaseDomain: string | null; memory: boolean; dailyBonus: boolean };
   community?: { whatsappUrl: string | null; prompt: boolean; delaySeconds: number };
   ads?: {
     enabled: boolean;

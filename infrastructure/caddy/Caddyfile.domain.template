@@ -1,5 +1,8 @@
 {
 	email {$ACME_EMAIL}
+	on_demand_tls {
+		ask http://app:8080/api/sites/check
+	}
 }
 
 __DOMAIN__ {
@@ -15,4 +18,16 @@ __DOMAIN__ {
 			write_timeout 10m
 		}
 	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	header -Server
+	request_body {
+		max_size 2MB
+	}
+	reverse_proxy app:8080
 }

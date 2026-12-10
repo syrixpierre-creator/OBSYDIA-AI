@@ -198,13 +198,15 @@ authRouter.patch("/profile", requireAuth, async (req, res) => {
     z.object({
       name: z.string().trim().min(2).max(80).optional(),
       locale: z.enum(["en", "fr"]).optional(),
-      aiLanguage: z.enum(["auto", "en", "fr"]).optional()
+      aiLanguage: z.enum(["auto", "en", "fr"]).optional(),
+      memory: z.boolean().optional()
     })
   );
   const set: Record<string, unknown> = {};
   if (input.name) set.name = input.name;
   if (input.locale) set.locale = input.locale;
   if (input.aiLanguage) set["preferences.aiLanguage"] = input.aiLanguage;
+  if (input.memory !== undefined) set["preferences.memory"] = input.memory;
   await User.updateOne({ _id: req.user._id }, { $set: set });
   res.json({ user: publicUser(await User.findById(req.user._id)) });
 });

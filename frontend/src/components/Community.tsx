@@ -3,10 +3,11 @@ import { useLocation } from "react-router-dom";
 import { X } from "lucide-react";
 import { useSession } from "../lib/session";
 import { useI18n } from "../lib/i18n";
+import { claimSlot, releaseSlot } from "../lib/promptSlot";
 
 const KEY = "obs_community_prompt";
 const SNOOZE_MS = 3 * 86400_000;
-const BLOCKED = [/^\/login/, /^\/register/, /^\/signup/, /^\/verify-email/, /^\/forgot-password/, /^\/reset-password/, /^\/invite\//, /^\/app\/(admin|billing|pricing)/];
+const BLOCKED = [/^\/s\//, /^\/a\//, /^\/login/, /^\/register/, /^\/signup/, /^\/verify-email/, /^\/forgot-password/, /^\/reset-password/, /^\/invite\//, /^\/app\/(admin|billing|pricing)/];
 const TYPING = [/^\/app\/?$/, /^\/app\/c\//, /^\/app\/projects\/.+/];
 
 function readState(): { done?: boolean; until?: number } {
@@ -53,14 +54,23 @@ export function CommunityPrompt() {
     if (!c?.prompt || !c.whatsappUrl || open || !eligible()) return;
     if (blocked(loc.pathname)) return;
     const introBonus = document.documentElement.classList.contains("intro-lock") ? 3 : 0;
-    const h = window.setTimeout(() => {
-      if (eligible() && !blocked(window.location.pathname)) setOpen(true);
-    }, (Math.max(0, c.delaySeconds) + introBonus) * 1000);
+    let h = 0;
+    const attempt = (delay: number) => {
+      h = window.setTimeout(() => {
+        if (!eligible() || blocked(window.location.pathname)) return;
+        if (claimSlot("community")) setOpen(true);
+        else attempt(5000);
+      }, delay);
+    };
+    attempt((Math.max(0, c.delaySeconds) + introBonus) * 1000);
     return () => window.clearTimeout(h);
   }, [c?.prompt, c?.whatsappUrl, c?.delaySeconds, loc.pathname, open]);
 
   useEffect(() => {
-    if (open && blocked(loc.pathname)) setOpen(false);
+    if (open && blocked(loc.pathname)) {
+      setOpen(false);
+      releaseSlot("community");
+    }
   }, [loc.pathname, open]);
 
   if (!open || !c?.whatsappUrl) return null;
@@ -71,6 +81,7 @@ export function CommunityPrompt() {
     window.setTimeout(() => {
       setOpen(false);
       setLeaving(false);
+      releaseSlot("community");
     }, 280);
   };
 

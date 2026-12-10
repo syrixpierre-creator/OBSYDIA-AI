@@ -218,7 +218,7 @@ export async function settleReservation(r: Reservation, usage: SettleInput) {
   return updated ? presentBalance(updated) : null;
 }
 
-export async function grantBonus(userId: unknown, tokens: number, type: "referral_bonus" | "admin_adjustment" | "refund", note: string, session?: mongoose.ClientSession) {
+export async function grantBonus(userId: unknown, tokens: number, type: "referral_bonus" | "admin_adjustment" | "refund" | "daily_bonus", note: string, session?: mongoose.ClientSession) {
   await ensureBalance(userId);
   const updated = await TokenBalance.findOneAndUpdate({ userId }, [{ $set: { bonus: { $max: [0, { $add: ["$bonus", tokens] }] } } }] as any, {
     new: true,

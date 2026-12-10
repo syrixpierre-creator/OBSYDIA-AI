@@ -2,6 +2,7 @@ import { AppError } from "../../lib/errors.js";
 import { providerManager, type ChatMessage, type ChatResult } from "./providerManager.js";
 import { estimateMessagesTokens, estimateTokens, releaseReservation, reserveTokens, settleReservation } from "../tokens.js";
 import { getAiSettings } from "../settings.js";
+import { realModelId } from "./models.js";
 
 export interface CompletionInput {
   userId: unknown;
@@ -26,8 +27,9 @@ export interface CompletionOutput {
 export async function resolveModel(requested?: string) {
   const settings = await getAiSettings();
   if (!requested) return { model: settings.model, settings };
-  if (!settings.models.includes(requested)) throw new AppError(400, "model_not_available", `Model ${requested} is not available`);
-  return { model: requested, settings };
+  const real = realModelId(requested, settings.model, settings.models);
+  if (!real) throw new AppError(400, "model_not_available", `Model ${requested} is not available`);
+  return { model: real, settings };
 }
 
 export async function runCompletion(input: CompletionInput): Promise<CompletionOutput> {

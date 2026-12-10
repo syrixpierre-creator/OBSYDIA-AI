@@ -27,7 +27,8 @@ const userSchema = new Schema(
     stripeCustomerId: { type: String, default: null, index: true },
     preferences: {
       theme: { type: String, default: "dark" },
-      aiLanguage: { type: String, enum: ["auto", "en", "fr"], default: "auto" }
+      aiLanguage: { type: String, enum: ["auto", "en", "fr"], default: "auto" },
+      memory: { type: Boolean, default: true }
     }
   },
   { timestamps: true, collection: "users" }

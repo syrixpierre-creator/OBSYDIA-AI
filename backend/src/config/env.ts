@@ -166,6 +166,31 @@ const schema = z.object({
   ANNOUNCEMENT_EMAIL_DAILY_LIMIT: int(450),
   ANNOUNCEMENT_EMAIL_MAX_ATTEMPTS: int(3),
 
+  DAILY_BONUS_TOKENS: int(1000),
+  STREAK_BONUS_TOKENS: int(5000),
+  STREAK_BONUS_EVERY: int(7),
+
+  SEARCH_PROVIDER: z.string().optional().default("").transform((v) => v.trim().toLowerCase()),
+  TAVILY_API_KEY: z.string().optional().default(""),
+  BRAVE_SEARCH_API_KEY: z.string().optional().default(""),
+  SEARXNG_URL: z.string().optional().default(""),
+  SEARCH_RESULTS: int(5),
+  SEARCH_FREE_DAILY: int(10),
+  SEARCH_PAID_DAILY: int(100),
+
+  MEMORY_ENABLED: z.string().optional().transform((v) => v === undefined || v === "" ? true : ["true", "1", "yes"].includes(v.toLowerCase())),
+  MEMORY_MAX_ITEMS: int(60),
+
+  SITES_BASE_DOMAIN: z.string().optional().default("").transform((v) => v.trim().toLowerCase().replace(/^\*\./, "")),
+  SITES_FREE_LIMIT: int(1),
+
+  TELEGRAM_BOT_TOKEN: z.string().optional().default(""),
+  TELEGRAM_WEBHOOK_SECRET: z.string().optional().default(""),
+
+  VAPID_PUBLIC_KEY: z.string().optional().default(""),
+  VAPID_PRIVATE_KEY: z.string().optional().default(""),
+  VAPID_SUBJECT: z.string().optional().default(""),
+
   ADMIN_EMAIL: z.string().optional().default(""),
   ADMIN_PASSWORD: z.string().optional().default("")
 });

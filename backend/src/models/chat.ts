@@ -6,6 +6,8 @@ const conversationSchema = new Schema(
     title: { type: String, default: "New conversation", maxlength: 200 },
     projectId: { type: Schema.Types.ObjectId, ref: "Project", default: null },
     model: { type: String, default: null },
+    assistantId: { type: Schema.Types.ObjectId, ref: "Assistant", default: null },
+    channel: { type: String, enum: ["app", "telegram"], default: "app" },
     lastMessageAt: { type: Date, default: Date.now },
     messageCount: { type: Number, default: 0 },
     archived: { type: Boolean, default: false }
@@ -28,6 +30,15 @@ const attachmentSchema = new Schema(
   { _id: false }
 );
 
+const sourceSchema = new Schema(
+  {
+    title: String,
+    url: String,
+    snippet: String
+  },
+  { _id: false }
+);
+
 const messageSchema = new Schema(
   {
     conversationId: { type: Schema.Types.ObjectId, ref: "Conversation", required: true },
@@ -45,6 +56,7 @@ const messageSchema = new Schema(
       estimated: { type: Boolean, default: false }
     },
     feedback: { type: String, enum: ["up", "down", null], default: null },
+    sources: { type: [sourceSchema], default: [] },
     artifactId: { type: Schema.Types.ObjectId, ref: "Artifact", default: null },
     projectId: { type: Schema.Types.ObjectId, ref: "Project", default: null },
     parentId: { type: Schema.Types.ObjectId, default: null }

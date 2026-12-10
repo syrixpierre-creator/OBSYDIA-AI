@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   PanelLeftClose, PanelLeft, SquarePen, Search, FolderKanban, KeyRound, CreditCard, Settings as SettingsIcon, Gift, Users,
-  ShieldCheck, LogOut, MoreHorizontal, Pin, PinOff, Pencil, Trash2, Sparkles, Menu
+  ShieldCheck, LogOut, MoreHorizontal, Pin, PinOff, Pencil, Trash2, Sparkles, Menu, Bot, BookOpen, Trophy, Download
 } from "lucide-react";
+import { InstallGuide, useInstallState } from "./InstallPrompt";
 import { Logo } from "./Logo";
 import { LanguageSwitch } from "./LanguageSwitch";
 import { ConversationsProvider, useConversations, type ConversationItem } from "../lib/conversations";
@@ -124,8 +125,25 @@ function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; onNavigat
   const [search, setSearch] = useState(false);
   const pinnedIds = new Set(pinned.map((p) => p.id));
   const pct = balance ? Math.min(100, (balance.remaining / Math.max(1, balance.total)) * 100) : 0;
+  const install = useInstallState();
+  const [guide, setGuide] = useState(false);
+  const [bonusReady, setBonusReady] = useState(false);
+  useEffect(() => {
+    const check = () => api.get("/api/rewards").then((r) => setBonusReady(!r.claimedToday)).catch(() => undefined);
+    void check();
+    const onFocus = () => document.visibilityState === "visible" && check();
+    window.addEventListener("obs:rewards", check);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.removeEventListener("obs:rewards", check);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, []);
   const nav = [
     { to: "/app/projects", icon: FolderKanban, label: t("nav.projects") },
+    { to: "/app/assistants", icon: Bot, label: t("nav.assistants") },
+    { to: "/app/prompts", icon: BookOpen, label: t("nav.prompts") },
+    { to: "/app/rewards", icon: Trophy, label: t("nav.rewards"), dot: bonusReady },
     { to: "/app/developer", icon: KeyRound, label: t("nav.developer") },
     { to: "/app/billing", icon: CreditCard, label: t("nav.billing") },
     { to: "/app/referrals", icon: Gift, label: t("nav.referrals") },
@@ -188,10 +206,17 @@ function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; onNavigat
       <nav className="sb-nav">
         {nav.map((n) => (
           <NavLink key={n.to} to={n.to} className={({ isActive }) => `sb-item ${isActive ? "active" : ""}`} onClick={onNavigate}>
-            <n.icon size={16} /> {n.label}
+            <n.icon size={16} /> <span className="grow truncate">{n.label}</span>
+            {"dot" in n && n.dot && <span className="sb-dot" aria-label={t("rewards.ready")} />}
           </NavLink>
         ))}
+        {!install.standalone && (
+          <button className="sb-item sb-install" onClick={() => setGuide(true)}>
+            <Download size={16} /> <span className="grow truncate">{t("install.nav")}</span>
+          </button>
+        )}
       </nav>
+      <InstallGuide open={guide} onClose={() => setGuide(false)} />
       <div className="sb-account">
         {balance && (
           <div className="balance-mini">
@@ -204,7 +229,11 @@ function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; onNavigat
             </div>
             <div className="row">
               <span className="dim">{t("nav.resets", { when: relativeTime(balance.resetAt, locale) })}</span>
-              {user!.plan !== "premium" && user!.plan !== "custom" && (
+              {bonusReady ? (
+                <Link to="/app/rewards" className="link" onClick={onNavigate} style={{ fontSize: 12, fontWeight: 600, display: "inline-flex", gap: 4, alignItems: "center" }}>
+                  <Trophy size={12} /> {t("rewards.claimShort")}
+                </Link>
+              ) : user!.plan !== "premium" && user!.plan !== "custom" && (
                 <Link to="/app/billing#plans" className="link" onClick={onNavigate} style={{ fontSize: 12, fontWeight: 600, display: "inline-flex", gap: 4, alignItems: "center" }}>
                   <Sparkles size={12} /> {t("nav.upgrade")}
                 </Link>

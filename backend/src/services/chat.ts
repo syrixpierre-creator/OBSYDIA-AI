@@ -48,6 +48,7 @@ export async function buildContext(opts: {
   settings: AiSettings;
   user: any;
   extraUserMessage?: any;
+  extra?: string;
 }) {
   const filter: Record<string, unknown> = { conversationId: opts.conversationId, status: { $ne: "error" } };
   if (opts.beforeDate) filter.createdAt = { $lte: opts.beforeDate };
@@ -62,7 +63,7 @@ export async function buildContext(opts: {
   const lastUser = [...filtered].reverse().find((m) => m.role === "user");
   const pref = opts.user?.preferences?.aiLanguage || "auto";
   const lang = pref !== "auto" ? pref : (lastUser && detectLanguage(lastUser.content)) || "auto";
-  const system = buildSystemPrompt(opts.settings, { userLanguage: lang, userName: opts.user?.name });
+  const system = buildSystemPrompt(opts.settings, { userLanguage: lang, userName: opts.user?.name, extra: opts.extra || undefined });
   const out: ChatMessage[] = [{ role: "system", content: system }];
   let budget = 0;
   const converted: ChatMessage[] = [];

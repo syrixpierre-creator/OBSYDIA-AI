@@ -2,9 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowUp, Square, Paperclip, Mic, Hammer, Copy, RefreshCw, ThumbsUp, ThumbsDown, Volume2, VolumeX, Pencil, X, FileText,
-  FileArchive, Image as ImageIcon, FileCode2, Loader2, Code2, Bug, Layers, Sparkles, AlertTriangle, FolderOpen
+  FileArchive, Image as ImageIcon, FileCode2, Loader2, Code2, Bug, Layers, Sparkles, AlertTriangle, FolderOpen, Globe, AudioLines,
+  Share2, FileSpreadsheet, Presentation, Download, FilePlus2, Check
 } from "lucide-react";
-import { api, ApiError, formatNumber, streamPost } from "../../lib/api";
+import { ShareDialog } from "../../components/ShareDialog";
+import { VoiceMode } from "../../components/VoiceMode";
+import { dictate, speakText, speechLang, speechRecognitionSupported, speechSynthesisSupported, type Dictation } from "../../lib/speech";
+import { api, ApiError, formatBytes, formatNumber, streamPost } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
 import { useSession } from "../../lib/session";
 import { useConversations } from "../../lib/conversations";
@@ -22,6 +26,33 @@ interface Attachment {
   size: number;
 }
 
+interface Source {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+interface AssistantInfo {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  emoji: string;
+  color: string;
+  starters: string[];
+  authorName: string;
+  own?: boolean;
+}
+
+type DocFormat = "pdf" | "docx" | "pptx" | "xlsx";
+
+const DOC_FORMATS: { id: DocFormat; label: string; icon: typeof FileText }[] = [
+  { id: "pdf", label: "PDF", icon: FileText },
+  { id: "docx", label: "Word", icon: FileText },
+  { id: "pptx", label: "PowerPoint", icon: Presentation },
+  { id: "xlsx", label: "Excel", icon: FileSpreadsheet }
+];
+
 interface Msg {
   id: string;
   role: "user" | "assistant";
@@ -34,9 +65,13 @@ interface Msg {
   feedback?: "up" | "down" | null;
   projectId?: string | null;
   model?: string | null;
+  sources?: Source[];
+  stage?: string | null;
 }
 
-function AttIcon({ kind }: { kind: string }) {
+function AttIcon({ kind, name = "" }: { kind: string; name?: string }) {
+  if (/\.xlsx?$|\.csv$/i.test(name)) return <FileSpreadsheet size={14} />;
+  if (/\.pptx?$/i.test(name)) return <Presentation size={14} />;
   if (kind === "image") return <ImageIcon size={14} />;
   if (kind === "zip") return <FileArchive size={14} />;
   if (kind === "code") return <FileCode2 size={14} />;
@@ -54,9 +89,18 @@ function AttachmentView({ a }: { a: Attachment }) {
       </a>
     );
   }
+  if (a.kind !== "zip") {
+    return (
+      <a className="att att-link" href={`/api/files/${a.fileId}/content`} download={a.name} title={t("chat.download")}>
+        <AttIcon kind={a.kind} name={a.name} />
+        <span className="truncate">{a.name}</span>
+        <Download size={13} className="dim" />
+      </a>
+    );
+  }
   return (
     <div className="att">
-      <AttIcon kind={a.kind} />
+      <AttIcon kind={a.kind} name={a.name} />
       <span className="truncate">{a.name}</span>
       {a.kind === "zip" && (
         <button
@@ -78,14 +122,44 @@ function AttachmentView({ a }: { a: Attachment }) {
   );
 }
 
-function speak(text: string, locale: string, onEnd: () => void) {
-  const clean = text.replace(/```[\s\S]*?```/g, " ").replace(/[#*_`>|-]/g, " ");
-  const u = new SpeechSynthesisUtterance(clean.slice(0, 6000));
-  u.lang = locale === "fr" ? "fr-FR" : "en-US";
-  u.onend = onEnd;
-  u.onerror = onEnd;
-  speechSynthesis.cancel();
-  speechSynthesis.speak(u);
+function hostOf(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+function DocCard({ a }: { a: Attachment }) {
+  const { t } = useI18n();
+  const ext = (a.name.split(".").pop() || "").toLowerCase();
+  const Icon = ext === "xlsx" ? FileSpreadsheet : ext === "pptx" ? Presentation : FileText;
+  const label = { pdf: "PDF", docx: "Word", pptx: "PowerPoint", xlsx: "Excel" }[ext] || ext.toUpperCase();
+  return (
+    <a className="doc-card" href={`/api/files/${a.fileId}/content`} download={a.name}>
+      <span className={`doc-ico doc-${ext}`}><Icon size={20} /></span>
+      <span className="grow" style={{ minWidth: 0 }}>
+        <span className="doc-name truncate">{a.name}</span>
+        <span className="doc-meta">{label}{a.size ? ` · ${formatBytes(a.size)}` : ""}</span>
+      </span>
+      <span className="btn sm"><Download size={14} /> {t("chat.download")}</span>
+    </a>
+  );
+}
+
+function Sources({ sources }: { sources: Source[] }) {
+  const { t } = useI18n();
+  return (
+    <div className="sources">
+      <span className="sources-label"><Globe size={12} /> {t("chat.sources")}</span>
+      {sources.map((s, i) => (
+        <a key={s.url} className="source" href={s.url} target="_blank" rel="noopener noreferrer" title={s.title}>
+          <span className="source-n">{i + 1}</span>
+          <span className="truncate">{hostOf(s.url)}</span>
+        </a>
+      ))}
+    </div>
+  );
 }
 
 function MessageView({
@@ -165,12 +239,24 @@ function MessageView({
       <img className="msg-ai-avatar mark" src="/obsydia-avatar.png" alt="" />
       <div className="msg-body">
         {streaming && !m.content ? (
-          <div className="typing" aria-label={t("chat.thinking")}><i /><i /><i /></div>
+          m.stage === "searching" ? (
+            <div className="stage-line"><Globe size={14} className="pulse" /> {t("chat.searching")}</div>
+          ) : m.stage === "document" ? (
+            <div className="stage-line"><FilePlus2 size={14} className="pulse" /> {t("chat.creatingDoc")}</div>
+          ) : (
+            <div className="typing" aria-label={t("chat.thinking")}><i /><i /><i /></div>
+          )
         ) : (
           <div className={streaming ? "cursor-host" : ""}>
             <Markdown text={m.content + (streaming ? " ▍" : "")} />
           </div>
         )}
+        {m.attachments.length > 0 && (
+          <div className="doc-list">
+            {m.attachments.map((a) => <DocCard key={a.fileId} a={a} />)}
+          </div>
+        )}
+        {m.sources && m.sources.length > 0 && <Sources sources={m.sources} />}
         {project && <ProjectCard initial={project} onUpdate={onProjectUpdate} />}
         {m.status === "stopped" && <div className="dim" style={{ fontSize: 12.5, marginTop: 6 }}>{t("chat.stopped")}</div>}
         {m.status === "error" && m.error === "insufficient_tokens" && <UpgradeCard />}
@@ -196,7 +282,7 @@ function MessageView({
                 <button className={`icon-btn ${feedback === "down" ? "active" : ""}`} onClick={() => sendFeedback("down")} title={t("chat.badResponse")} aria-label={t("chat.badResponse")}><ThumbsDown size={15} /></button>
               </>
             )}
-            {m.content && "speechSynthesis" in window && (
+            {m.content && speechSynthesisSupported() && (
               <button
                 className="icon-btn"
                 title={speaking ? t("chat.stopReading") : t("chat.readAloud")}
@@ -207,7 +293,7 @@ function MessageView({
                     setSpeaking(false);
                   } else {
                     setSpeaking(true);
-                    speak(m.content, locale, () => setSpeaking(false));
+                    speakText(m.content, speechLang(locale), () => setSpeaking(false));
                   }
                 }}
               >
@@ -248,6 +334,15 @@ export function ChatPage() {
   const [model, setModel] = useState<string>("");
   const [recording, setRecording] = useState<MediaRecorder | null>(null);
   const [transcribing, setTranscribing] = useState(false);
+  const [dictation, setDictation] = useState<Dictation | null>(null);
+  const [assistant, setAssistant] = useState<AssistantInfo | null>(null);
+  const [webSearch, setWebSearch] = useState(false);
+  const [docFormat, setDocFormat] = useState<DocFormat | null>(null);
+  const [docMenu, setDocMenu] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const docMenuRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const skipLoad = useRef<string | null>(null);
   const threadRef = useRef<HTMLDivElement>(null);
@@ -260,6 +355,8 @@ export function ChatPage() {
     try {
       const r = await api.get(`/api/chat/conversations/${cid}`);
       setMessages(r.messages);
+      setAssistant(r.assistant || null);
+      setTitle(r.conversation?.title || "");
       setProjects(Object.fromEntries(r.projects.map((p: any) => [p.id, p])));
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) navigate("/app", { replace: true });
@@ -279,10 +376,30 @@ export function ChatPage() {
     if (!id) {
       setMessages([]);
       setProjects({});
+      setAssistant(null);
+      setTitle("");
       return;
     }
     void load(id);
   }, [id, load]);
+
+  useEffect(() => {
+    try {
+      const pre = sessionStorage.getItem("obs_prefill");
+      if (pre) {
+        sessionStorage.removeItem("obs_prefill");
+        setInput(pre);
+        window.setTimeout(() => taRef.current?.focus(), 50);
+      }
+    } catch {}
+  }, [id]);
+
+  useEffect(() => {
+    if (!docMenu) return;
+    const close = (e: MouseEvent) => !docMenuRef.current?.contains(e.target as Node) && setDocMenu(false);
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [docMenu]);
 
   useLayoutEffect(() => {
     const el = threadRef.current;
@@ -301,12 +418,14 @@ export function ChatPage() {
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   };
 
-  const runStream = async (url: string, body: unknown, assistantTmpId: string, cid: string) => {
+  const runStream = async (url: string, body: unknown, assistantTmpId: string, cid: string): Promise<string | null> => {
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setBusy(true);
     stick.current = true;
     let realId = assistantTmpId;
+    let text = "";
+    let completed = false;
     try {
       await streamPost(
         url,
@@ -316,9 +435,16 @@ export function ChatPage() {
             if (ev === "start") {
               realId = data.messageId;
               setMessages((ms) => ms.map((m) => (m.id === assistantTmpId ? { ...m, id: realId } : m)));
+            } else if (ev === "status") {
+              setMessages((ms) => ms.map((m) => (m.id === realId ? { ...m, stage: data.stage } : m)));
+              if (data.stage === "search_failed") toast(t("chat.searchFailed"), "info");
+            } else if (ev === "sources") {
+              setMessages((ms) => ms.map((m) => (m.id === realId ? { ...m, sources: data.sources, stage: null } : m)));
             } else if (ev === "delta") {
-              setMessages((ms) => ms.map((m) => (m.id === realId ? { ...m, content: m.content + data.text } : m)));
+              text += data.text;
+              setMessages((ms) => ms.map((m) => (m.id === realId ? { ...m, content: m.content + data.text, stage: null } : m)));
             } else if (ev === "done") {
+              completed = true;
               setMessages((ms) => ms.map((m) => (m.id === realId ? { ...m, status: "complete", usage: data.usage, model: data.model } : m)));
               if (data.balance) setBalance(data.balance);
             } else if (ev === "error") {
@@ -343,6 +469,7 @@ export function ChatPage() {
       if (!realId.startsWith("tmp-")) void load(cid);
       else void refreshBalance();
     }
+    return completed ? text : null;
   };
 
   const ensureConversation = async () => {
@@ -354,12 +481,12 @@ export function ChatPage() {
     return r.conversation.id as string;
   };
 
-  const send = async (textArg?: string) => {
+  const send = async (textArg?: string, opts: { plain?: boolean } = {}): Promise<string | null> => {
     const text = (textArg ?? input).trim();
-    const ready = files.filter((f) => !f.uploading);
-    if ((!text && !ready.length) || busy || files.some((f) => f.uploading)) return;
-    if (build) {
-      if (text.length < 8) return;
+    const ready = opts.plain ? [] : files.filter((f) => !f.uploading);
+    if ((!text && !ready.length) || busy || (!opts.plain && files.some((f) => f.uploading))) return null;
+    if (build && !opts.plain) {
+      if (text.length < 8) return null;
       setBusy(true);
       try {
         const r = await api.post("/api/projects/generate", { prompt: text, conversationId: id, language: user?.preferences.aiLanguage });
@@ -375,16 +502,47 @@ export function ChatPage() {
       } finally {
         setBusy(false);
       }
-      return;
+      return null;
     }
-    setInput("");
-    setFiles([]);
+    if (!opts.plain) {
+      setInput("");
+      setFiles([]);
+    }
     let cid: string;
     try {
       cid = await ensureConversation();
     } catch (e) {
       toast(errorText(e), "error");
-      return;
+      return null;
+    }
+    if (docFormat && !opts.plain) {
+      const format = docFormat;
+      const tmpUser = `tmp-u-${Date.now()}`;
+      const tmpAi = `tmp-a-${Date.now()}`;
+      setMessages((ms) => [
+        ...ms,
+        { id: tmpUser, role: "user", content: text, attachments: ready.map((f) => ({ fileId: f.id, kind: f.kind, name: f.name, mime: "", size: 0 })), status: "complete" },
+        { id: tmpAi, role: "assistant", content: "", attachments: [], status: "streaming", stage: "document" }
+      ]);
+      if (!messages.length) upsert({ id: cid, title: text.slice(0, 60) });
+      setBusy(true);
+      stick.current = true;
+      try {
+        const r = await api.post(`/api/chat/conversations/${cid}/document`, { content: text, format, attachments: ready.map((f) => f.id) });
+        setMessages((ms) => ms.map((m) => (m.id === tmpAi ? r.message : m)));
+        if (r.balance) setBalance(r.balance);
+        setDocFormat(null);
+      } catch (e) {
+        const err = e as ApiError;
+        setMessages((ms) => ms.map((m) => (m.id === tmpAi ? { ...m, status: "error", error: err.code, errorMessage: errorText(e) } : m)));
+        if (err.code === "insufficient_tokens") void refreshBalance();
+      } finally {
+        setBusy(false);
+        upsert({ id: cid, lastMessageAt: new Date().toISOString() });
+        void reload();
+        void load(cid);
+      }
+      return null;
     }
     const tmpUser = `tmp-u-${Date.now()}`;
     const tmpAi = `tmp-a-${Date.now()}`;
@@ -394,7 +552,9 @@ export function ChatPage() {
       { id: tmpAi, role: "assistant", content: "", attachments: [], status: "streaming" }
     ]);
     if (!messages.length) upsert({ id: cid, title: text.slice(0, 60) || ready[0]?.name || "New conversation" });
-    await runStream(`/api/chat/conversations/${cid}/messages`, { content: text, attachments: ready.map((f) => f.id), model: model || undefined }, tmpAi, cid);
+    const search = webSearch && Boolean(config?.features?.webSearch) && !opts.plain;
+    if (search) setMessages((ms) => ms.map((m) => (m.id === tmpAi ? { ...m, stage: "searching" } : m)));
+    return runStream(`/api/chat/conversations/${cid}/messages`, { content: text, attachments: ready.map((f) => f.id), model: model || undefined, webSearch: search }, tmpAi, cid);
   };
 
   const regenerate = async (messageId: string) => {
@@ -404,7 +564,7 @@ export function ChatPage() {
       const idx = ms.findIndex((m) => m.id === messageId);
       return [...ms.slice(0, idx), { id: tmpAi, role: "assistant", content: "", attachments: [], status: "streaming" }];
     });
-    await runStream(`/api/chat/messages/${messageId}/regenerate`, { model: model || undefined }, tmpAi, id);
+    await runStream(`/api/chat/messages/${messageId}/regenerate`, { model: model || undefined, webSearch: webSearch && Boolean(config?.features?.webSearch) }, tmpAi, id);
   };
 
   const editAndResend = async (messageId: string, text: string) => {
@@ -414,7 +574,7 @@ export function ChatPage() {
       const idx = ms.findIndex((m) => m.id === messageId);
       return [...ms.slice(0, idx), { ...ms[idx]!, content: text }, { id: tmpAi, role: "assistant", content: "", attachments: [], status: "streaming" }];
     });
-    await runStream(`/api/chat/messages/${messageId}/edit`, { content: text, model: model || undefined }, tmpAi, id);
+    await runStream(`/api/chat/messages/${messageId}/edit`, { content: text, model: model || undefined, webSearch: webSearch && Boolean(config?.features?.webSearch) }, tmpAi, id);
   };
 
   const stop = () => abortRef.current?.abort();
@@ -437,8 +597,24 @@ export function ChatPage() {
   };
 
   const toggleRecording = async () => {
+    if (dictation) {
+      dictation.stop();
+      return;
+    }
     if (recording) {
       recording.stop();
+      return;
+    }
+    if (speechRecognitionSupported()) {
+      const base = input.trim();
+      const d = dictate(speechLang(locale, user?.preferences.aiLanguage), (txt) => setInput(base ? `${base} ${txt}` : txt), { continuous: true });
+      setDictation(d);
+      d.promise
+        .catch((err) => toast(err?.code === "not-allowed" ? t("voice.denied") : t("voice.error"), "error"))
+        .finally(() => {
+          setDictation(null);
+          taRef.current?.focus();
+        });
       return;
     }
     if (!config?.voice.transcription) {
@@ -486,15 +662,61 @@ export function ChatPage() {
     const build = /^build:\s*/i.test(s);
     return { icon: build ? Hammer : icons[i % icons.length]!, text: s.replace(/^build:\s*/i, ""), build };
   });
+  const voiceAvailable = speechRecognitionSupported() && speechSynthesisSupported();
+  const searchOn = Boolean(config?.features?.webSearch);
   const welcomeTitle = (locale === "fr" ? config?.ai.welcomeMessageFr : config?.ai.welcomeMessage) || config?.ai.welcomeMessage;
   const welcomeSub = config?.ai.welcomeSubtitle?.[locale] ?? t("brand.tagline");
   const models = config?.ai.models || [];
-  const placeholder = build ? t("chat.placeholderBuild") : t("chat.placeholder", { name: config?.ai.displayName || "OBSYDIA" });
+  const placeholder = build
+    ? t("chat.placeholderBuild")
+    : docFormat
+      ? t("chat.placeholderDoc", { format: DOC_FORMATS.find((f) => f.id === docFormat)!.label })
+      : t("chat.placeholder", { name: assistant?.name || config?.ai.displayName || "OBSYDIA" });
+  const showWelcome = messages.length === 0 && !loading && (!id || assistant);
 
   return (
     <div className="chat">
+      {id && (messages.length > 0 || voiceAvailable) && (
+        <div className="chat-actions">
+          {assistant && (
+            <Link to="/app/assistants" className="chat-asst" title={assistant.description}>
+              <span>{assistant.emoji}</span> <span className="truncate">{assistant.name}</span>
+            </Link>
+          )}
+          {messages.length > 0 && (
+            <button className="icon-btn chat-action" onClick={() => setShareOpen(true)} title={t("share.title")} aria-label={t("share.title")}>
+              <Share2 size={17} />
+            </button>
+          )}
+        </div>
+      )}
+      {id && <ShareDialog conversationId={id} open={shareOpen} onClose={() => setShareOpen(false)} title={title || "OBSYDIA AI"} />}
+      <VoiceMode
+        open={voiceOpen}
+        onClose={() => setVoiceOpen(false)}
+        lang={user?.preferences.aiLanguage}
+        title={assistant ? `${assistant.emoji} ${assistant.name}` : undefined}
+        onAsk={(text) => send(text, { plain: true })}
+      />
       <div className="thread" ref={threadRef} onScroll={onScroll}>
-        {!id && messages.length === 0 ? (
+        {showWelcome && assistant ? (
+          <div className="welcome">
+            <div className="asst-avatar lg" style={{ background: `${assistant.color}22`, borderColor: `${assistant.color}55` }}>{assistant.emoji}</div>
+            <h1 style={{ marginTop: 18 }}>{assistant.name}</h1>
+            {assistant.description && <p>{assistant.description}</p>}
+            <div className="dim" style={{ fontSize: 12.5, margin: "6px 0 24px" }}>{t("assistants.by", { name: assistant.authorName || "—" })}</div>
+            {assistant.starters.length > 0 && (
+              <div className="suggestions">
+                {assistant.starters.map((s) => (
+                  <button key={s} className="suggestion" onClick={() => void send(s)}>
+                    <Sparkles size={16} />
+                    <span>{s}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : showWelcome ? (
           <div className="welcome">
             <Mark size={56} />
             <h1 style={{ marginTop: 20 }}>{welcomeTitle}</h1>
@@ -547,7 +769,22 @@ export function ChatPage() {
       </div>
       <div className="composer-wrap">
         {balance && balance.remaining < Math.max(1500, balance.total * 0.05) && <UpgradeCard compact />}
-        <div className={`composer ${build ? "build" : ""}`}>
+        <div className={`composer ${build ? "build" : ""} ${docFormat ? "doc" : ""}`}>
+          {docFormat && (
+            <div className="composer-files">
+              <span className="chip chip-mode">
+                {(() => {
+                  const f = DOC_FORMATS.find((x) => x.id === docFormat)!;
+                  return (
+                    <>
+                      <f.icon size={13} /> {t("chat.docMode", { format: f.label })}
+                    </>
+                  );
+                })()}
+                <button onClick={() => setDocFormat(null)} aria-label={t("common.close")}><X size={12} /></button>
+              </span>
+            </div>
+          )}
           {files.length > 0 && (
             <div className="composer-files">
               {files.map((f) => (
@@ -565,7 +802,7 @@ export function ChatPage() {
             ref={taRef}
             rows={1}
             value={input}
-            placeholder={recording ? t("chat.recording") : transcribing ? t("chat.transcribing") : placeholder}
+            placeholder={recording || dictation ? t("chat.recording") : transcribing ? t("chat.transcribing") : placeholder}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) {
@@ -580,11 +817,47 @@ export function ChatPage() {
             <button className="icon-btn" onClick={() => fileRef.current?.click()} title={`${t("chat.attach")} — ${t("chat.attachmentKinds")}`} aria-label={t("chat.attach")} disabled={build}>
               <Paperclip size={18} />
             </button>
-            <button className={`icon-btn ${recording ? "rec" : ""}`} onClick={toggleRecording} title={config?.voice.transcription ? t("chat.voice") : t("chat.voiceUnavailable")} aria-label={t("chat.voice")} disabled={transcribing}>
+            <button className={`icon-btn ${recording || dictation ? "rec" : ""}`} onClick={toggleRecording} title={t("chat.voice")} aria-label={t("chat.voice")} disabled={transcribing}>
               {transcribing ? <Loader2 size={18} className="spin" /> : <Mic size={18} />}
             </button>
-            <button className={`toggle-chip ${build ? "on" : ""}`} onClick={() => setBuild((b) => !b)} title={t("chat.buildModeHint")} aria-pressed={build}>
-              <Hammer size={14} /> {t("chat.buildMode")}
+            <div className="doc-menu-host" ref={docMenuRef}>
+              <button className={`icon-btn ${docFormat ? "active" : ""}`} onClick={() => setDocMenu((v) => !v)} title={t("chat.createDoc")} aria-label={t("chat.createDoc")} aria-expanded={docMenu} disabled={build}>
+                <FilePlus2 size={18} />
+              </button>
+              {docMenu && (
+                <div className="menu doc-menu">
+                  <div className="menu-label">{t("chat.createDoc")}</div>
+                  {DOC_FORMATS.map((f) => (
+                    <button
+                      key={f.id}
+                      onClick={() => {
+                        setDocFormat(f.id);
+                        setBuild(false);
+                        setDocMenu(false);
+                        taRef.current?.focus();
+                      }}
+                    >
+                      <f.icon size={14} /> <span className="grow">{f.label}</span> {docFormat === f.id && <Check size={13} />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {searchOn && (
+              <button className={`toggle-chip ${webSearch ? "on" : ""}`} onClick={() => setWebSearch((v) => !v)} title={t("chat.webSearchHint")} aria-pressed={webSearch} disabled={build || Boolean(docFormat)}>
+                <Globe size={14} /> <span className="chip-text">{t("chat.webSearch")}</span>
+              </button>
+            )}
+            <button
+              className={`toggle-chip ${build ? "on" : ""}`}
+              onClick={() => {
+                setBuild((b) => !b);
+                setDocFormat(null);
+              }}
+              title={t("chat.buildModeHint")}
+              aria-pressed={build}
+            >
+              <Hammer size={14} /> <span className="chip-text">{t("chat.buildMode")}</span>
             </button>
             <div className="grow" />
             {models.length > 1 && (
@@ -594,7 +867,11 @@ export function ChatPage() {
                 ))}
               </select>
             )}
-            {busy && !build ? (
+            {voiceAvailable && !busy && !input.trim() && !files.length ? (
+              <button className="send voice-send" onClick={() => setVoiceOpen(true)} aria-label={t("voice.title")} title={t("voice.title")}>
+                <AudioLines size={18} />
+              </button>
+            ) : busy && !build && !docFormat ? (
               <button className="send stop" onClick={stop} aria-label={t("chat.stop")} title={t("chat.stop")}>
                 <Square size={14} fill="currentColor" />
               </button>

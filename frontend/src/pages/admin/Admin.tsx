@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { Plus, Trash2, Play, RotateCcw, Loader2, Search, ShieldOff, ShieldCheck as Shield } from "lucide-react";
+import { Plus, Trash2, Play, RotateCcw, Loader2, Search, ShieldOff, ShieldCheck as Shield, Star, Eye, EyeOff, ExternalLink } from "lucide-react";
 import { api, compact, formatDate, formatNumber, money, relativeTime } from "../../lib/api";
 import { useI18n, type TKey } from "../../lib/i18n";
 import { Modal, Confirm } from "../../components/Modal";
 import { useToast } from "../../components/Toast";
 import { Bars } from "../../components/Bars";
 
-type Tab = "overview" | "users" | "announcements" | "ai" | "keys" | "ads" | "plans" | "promos" | "payments" | "subscriptions" | "teams" | "referrals" | "audit";
+type Tab = "overview" | "users" | "announcements" | "community" | "ai" | "keys" | "ads" | "plans" | "promos" | "payments" | "subscriptions" | "teams" | "referrals" | "audit";
 
 function useLoad<T>(url: string, deps: unknown[] = []) {
   const { errorText } = useI18n();
@@ -717,11 +717,101 @@ function ReferralsAdmin() {
   );
 }
 
+function CommunityAdmin() {
+  const { t, locale, errorText } = useI18n();
+  const toast = useToast();
+  const [type, setType] = useState<"assistants" | "prompts" | "sites">("assistants");
+  const [items, setItems] = useState<any[] | null>(null);
+  const [f, setF] = useState<any>(null);
+  const load = () => api.get(`/api/admin/community?type=${type}`).then((r) => setItems(r.items)).catch((e) => toast(errorText(e), "error"));
+  useEffect(() => {
+    api.get("/api/admin/features").then(setF).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    setItems(null);
+    void load();
+  }, [type]);
+  const patch = async (id: string, body: Record<string, boolean>) => {
+    try {
+      await api.patch(`/api/admin/community/${type}/${id}`, body);
+      setItems((l) => l?.map((x) => (x.id === id ? { ...x, ...body } : x)) || null);
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  };
+  const on = (v: unknown) => <span className={`badge ${v ? "success" : ""}`}>{v ? t("common.enabled") : t("common.disabled")}</span>;
+  return (
+    <div>
+      {f && (
+        <>
+          <div className="grid cols-4" style={{ marginBottom: 12 }}>
+            {Object.entries(f.counts).map(([k, v]) => (
+              <div key={k} className="card stat"><span className="label">{t(`admin.count.${k}` as TKey)}</span><div className="v">{formatNumber(v as number, locale)}</div></div>
+            ))}
+          </div>
+          <div className="card card-pad" style={{ marginBottom: 20, display: "flex", gap: 18, flexWrap: "wrap", fontSize: 13 }}>
+            <span>{t("chat.webSearch")}: {f.config.webSearch ? <span className="badge success">{f.config.webSearch}</span> : on(false)}</span>
+            <span>Telegram: {on(f.config.telegram)}</span>
+            <span>{t("sites.title")}: {f.config.sites ? <span className="badge success">*.{f.config.sites}</span> : on(false)}</span>
+            <span>{t("memory.title")}: {on(f.config.memory)}</span>
+            <span>{t("rewards.title")}: <span className="mono">{formatNumber(f.config.dailyBonus, locale)} / +{formatNumber(f.config.streakBonus, locale)}</span></span>
+          </div>
+        </>
+      )}
+      <div className="seg" style={{ marginBottom: 12 }}>
+        {(["assistants", "prompts", "sites"] as const).map((k) => (
+          <button key={k} className={type === k ? "active" : ""} onClick={() => setType(k)}>{t(`admin.community.${k}` as TKey)}</button>
+        ))}
+      </div>
+      {!items ? (
+        <Loader2 className="spin" size={18} />
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>{t("common.name")}</th><th>{t("common.email")}</th><th>{t("admin.stats")}</th><th>{t("common.date")}</th><th /></tr></thead>
+            <tbody>
+              {items.map((x) => (
+                <tr key={x.id} style={{ opacity: x.hidden ? 0.5 : 1 }}>
+                  <td style={{ maxWidth: 320 }}>
+                    <div className="row" style={{ gap: 6 }}>
+                      {x.featured && <Star size={13} className="featured-star" />}
+                      <span className="truncate" style={{ fontWeight: 500 }}>{x.title}</span>
+                      {x.url && <a href={x.url} target="_blank" rel="noopener noreferrer" className="dim"><ExternalLink size={12} /></a>}
+                    </div>
+                    <div className="dim truncate" style={{ fontSize: 12 }}>{x.subtitle}</div>
+                  </td>
+                  <td className="mono" style={{ fontSize: 12.5 }}>{x.owner}</td>
+                  <td className="mono" style={{ fontSize: 12.5 }}>
+                    {x.visibility && <span className="badge" style={{ marginRight: 6 }}>{x.visibility}</span>}
+                    {x.likes !== undefined && `♥ ${x.likes} · `}
+                    {x.uses !== undefined && `↗ ${x.uses}`}
+                    {x.views !== undefined && `👁 ${x.views}`}
+                  </td>
+                  <td>{formatDate(x.createdAt, locale, false)}</td>
+                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                    {type !== "sites" && (
+                      <button className={`btn sm ${x.featured ? "primary" : "ghost"}`} onClick={() => patch(x.id, { featured: !x.featured })} title={t("prompts.featured")}><Star size={13} /></button>
+                    )}
+                    <button className="btn sm ghost" onClick={() => patch(x.id, { hidden: !x.hidden })} title={x.hidden ? t("admin.show") : t("admin.hide")}>
+                      {x.hidden ? <Eye size={13} /> : <EyeOff size={13} />}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {items.length === 0 && <tr><td colSpan={5} className="dim" style={{ textAlign: "center", padding: 24 }}>—</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Admin() {
   const { t, locale } = useI18n();
   const [tab, setTab] = useState<Tab>("overview");
-  const tabs: Tab[] = ["overview", "users", "announcements", "ai", "keys", "ads", "plans", "promos", "payments", "subscriptions", "teams", "referrals", "audit"];
-  const label: Record<Tab, TKey> = { overview: "admin.overview", users: "admin.users", announcements: "admin.announcements", ai: "admin.ai", keys: "admin.keys", ads: "admin.ads", plans: "admin.plans", promos: "admin.promos", payments: "admin.payments", subscriptions: "admin.subscriptions", teams: "admin.teams", referrals: "admin.referrals", audit: "admin.audit" };
+  const tabs: Tab[] = ["overview", "users", "announcements", "community", "ai", "keys", "ads", "plans", "promos", "payments", "subscriptions", "teams", "referrals", "audit"];
+  const label: Record<Tab, TKey> = { overview: "admin.overview", users: "admin.users", announcements: "admin.announcements", community: "admin.community", ai: "admin.ai", keys: "admin.keys", ads: "admin.ads", plans: "admin.plans", promos: "admin.promos", payments: "admin.payments", subscriptions: "admin.subscriptions", teams: "admin.teams", referrals: "admin.referrals", audit: "admin.audit" };
   return (
     <div className="content">
       <div className="page" style={{ maxWidth: 1240 }}>
@@ -732,6 +822,7 @@ export function Admin() {
         {tab === "overview" && <Overview />}
         {tab === "users" && <Users />}
         {tab === "announcements" && <AnnouncementsAdmin />}
+        {tab === "community" && <CommunityAdmin />}
         {tab === "ai" && <AiConfig />}
         {tab === "keys" && <Keys />}
         {tab === "ads" && <AdsAdmin />}

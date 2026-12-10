@@ -347,7 +347,7 @@ d("developer API", () => {
     expect(String(stream.body)).toContain("data: [DONE]");
 
     const models_ = await request(app).get("/api/v1/models").set("authorization", `Bearer ${secret}`);
-    expect(models_.body.data[0].id).toBe("deepseek-v4-flash");
+    expect(models_.body.data[0].id).toBe("obsydia-1");
     const usage = await request(app).get("/api/v1/usage").set("authorization", `Bearer ${secret}`);
     expect(usage.body.plan).toBe("pro");
     expect(usage.body.tokens.total).toBe(60000);

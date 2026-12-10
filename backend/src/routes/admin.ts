@@ -16,11 +16,15 @@ import { publicUser } from "../services/users.js";
 import { Session } from "../models/index.js";
 import { envAds, getAds, invalidateAds } from "../services/ads.js";
 import { Announcement, AnnouncementDismissal } from "../models/index.js";
-import { audienceFilter, emailJobRunning, sendAnnouncementEmails, sentToday } from "../services/announcements.js";
+import { audienceFilter, emailJobRunning, pushAnnouncement, sendAnnouncementEmails, sentToday } from "../services/announcements.js";
 import { AnnouncementDelivery } from "../models/index.js";
 import { env as appEnv } from "../config/env.js";
 import { mailConfigured } from "../lib/mailer.js";
 import { keyFingerprint, providerConfig } from "../config/provider.js";
+import { Assistant, DailyStreak, Memory, PromptPost, PublishedSite, PushSubscription, SharedConversation, TelegramLink } from "../models/index.js";
+import { siteUrl, sitesBaseDomain } from "../services/sites.js";
+import { searchProvider } from "../services/search.js";
+import { telegramEnabled } from "../services/telegram.js";
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin);
@@ -269,6 +273,7 @@ adminRouter.post("/announcements", async (req, res) => {
     createdBy: req.user._id
   });
   if (input.sendEmail) void sendAnnouncementEmails(String(doc._id));
+  if (input.active) void pushAnnouncement(String(doc._id)).catch(() => undefined);
   await audit(req, "admin.announcement_created", { targetType: "announcement", targetId: doc._id, meta: { audience: input.audience, email: input.sendEmail } });
   res.status(201).json({ announcement: presentAdminAnnouncement(doc.toObject()) });
 });
@@ -493,4 +498,67 @@ adminRouter.get("/audit-logs", async (req, res) => {
   const filter = q.action ? { action: { $regex: `^${escapeRegex(q.action)}` } } : {};
   const items = await AuditLog.find(filter).sort({ createdAt: -1 }).skip((q.page - 1) * 50).limit(50).populate("actorId", "email").lean<any[]>();
   res.json({ logs: items.map((l) => ({ id: String(l._id), actor: l.actorId?.email || "system", action: l.action, targetType: l.targetType, targetId: l.targetId, meta: l.meta, createdAt: l.createdAt })) });
+});
+
+adminRouter.get("/community", async (req, res) => {
+  const q = parse(z.object({ type: z.enum(["assistants", "prompts", "sites"]).default("assistants") }), req.query);
+  if (q.type === "assistants") {
+    const list = await Assistant.find({ visibility: { $in: ["public", "unlisted"] } }).sort({ createdAt: -1 }).limit(200).lean<any[]>();
+    const users = await User.find({ _id: { $in: list.map((a) => a.userId) } }).select("email").lean<any[]>();
+    const emails = new Map(users.map((u) => [String(u._id), u.email]));
+    res.json({ items: list.map((a) => ({ id: String(a._id), title: `${a.emoji} ${a.name}`, subtitle: a.description, owner: emails.get(String(a.userId)) || "—", visibility: a.visibility, uses: a.uses, featured: a.featured, hidden: a.hidden, url: `${appEnv().APP_URL.replace(/\/$/, "")}/a/${a.slug}`, createdAt: a.createdAt })) });
+    return;
+  }
+  if (q.type === "prompts") {
+    const list = await PromptPost.find({}).sort({ createdAt: -1 }).limit(200).lean<any[]>();
+    const users = await User.find({ _id: { $in: list.map((a) => a.userId) } }).select("email").lean<any[]>();
+    const emails = new Map(users.map((u) => [String(u._id), u.email]));
+    res.json({ items: list.map((p) => ({ id: String(p._id), title: p.title, subtitle: p.prompt.slice(0, 160), owner: emails.get(String(p.userId)) || "—", category: p.category, likes: p.likes, uses: p.uses, featured: p.featured, hidden: p.hidden, createdAt: p.createdAt })) });
+    return;
+  }
+  const list = await PublishedSite.find({}).sort({ publishedAt: -1 }).limit(200).lean<any[]>();
+  const users = await User.find({ _id: { $in: list.map((a) => a.userId) } }).select("email").lean<any[]>();
+  const emails = new Map(users.map((u) => [String(u._id), u.email]));
+  res.json({ items: list.map((s) => ({ id: String(s._id), title: s.slug, subtitle: siteUrl(s.slug), owner: emails.get(String(s.userId)) || "—", views: s.views, hidden: !s.active, featured: false, url: siteUrl(s.slug), createdAt: s.publishedAt })) });
+});
+
+adminRouter.patch("/community/:type/:id", async (req, res) => {
+  const type = parse(z.enum(["assistants", "prompts", "sites"]), String(req.params.type));
+  const id = parse(objectId, String(req.params.id));
+  const input = body(req, z.object({ hidden: z.boolean().optional(), featured: z.boolean().optional() }));
+  if (type === "sites") {
+    if (input.hidden === undefined) throw badRequest("nothing_to_update");
+    const r = await PublishedSite.updateOne({ _id: id }, { $set: { active: !input.hidden } });
+    if (!r.matchedCount) throw notFound("site_not_found");
+  } else {
+    const Model: any = type === "assistants" ? Assistant : PromptPost;
+    const r = await Model.updateOne({ _id: id }, { $set: input });
+    if (!r.matchedCount) throw notFound("not_found");
+  }
+  await audit(req, `admin.community_${type}_updated`, { targetType: type, targetId: id, meta: input });
+  res.json({ ok: true });
+});
+
+adminRouter.get("/features", async (_req, res) => {
+  const [assistants, prompts, sites, shares, memories, telegram, push, claims] = await Promise.all([
+    Assistant.countDocuments(),
+    PromptPost.countDocuments(),
+    PublishedSite.countDocuments({ active: true }),
+    SharedConversation.countDocuments({ active: true }),
+    Memory.countDocuments(),
+    TelegramLink.countDocuments(),
+    PushSubscription.countDocuments(),
+    DailyStreak.countDocuments({ lastClaimDay: new Date().toISOString().slice(0, 10) })
+  ]);
+  res.json({
+    counts: { assistants, prompts, sites, shares, memories, telegram, push, claimsToday: claims },
+    config: {
+      webSearch: searchProvider(),
+      telegram: telegramEnabled(),
+      sites: sitesBaseDomain() || null,
+      memory: appEnv().MEMORY_ENABLED,
+      dailyBonus: appEnv().DAILY_BONUS_TOKENS,
+      streakBonus: appEnv().STREAK_BONUS_TOKENS
+    }
+  });
 });

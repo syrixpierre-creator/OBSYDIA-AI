@@ -22,7 +22,7 @@ export const TokenBalance = mongoose.models.TokenBalance || mongoose.model("Toke
 const txSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
-    type: { type: String, enum: ["usage", "reset", "referral_bonus", "admin_adjustment", "plan_change", "refund"], required: true },
+    type: { type: String, enum: ["usage", "reset", "referral_bonus", "admin_adjustment", "plan_change", "refund", "daily_bonus"], required: true },
     amount: { type: Number, required: true },
     source: { type: String, enum: ["allowance", "bonus", "mixed", "system"], default: "allowance" },
     promptTokens: { type: Number, default: 0 },

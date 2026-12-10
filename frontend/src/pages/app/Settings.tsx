@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Monitor, Smartphone, Loader2, User, SlidersHorizontal, Shield, Laptop } from "lucide-react";
+import { Monitor, Smartphone, Loader2, User, SlidersHorizontal, Shield, Laptop, Brain, Bell } from "lucide-react";
+import { AppInstallSettings, MemorySettings, NotificationSettings, TelegramSettings } from "../../components/SettingsExtra";
 import { api, formatDate, formatNumber, relativeTime } from "../../lib/api";
 import { useI18n, type TKey } from "../../lib/i18n";
 import { useSession } from "../../lib/session";
@@ -24,13 +25,18 @@ function deviceLabel(ua: string) {
   return { label: `${browser}${os ? ` · ${os}` : ""}`, mobile: /Android|iPhone|iPad|Mobile/.test(ua) };
 }
 
-type Section = "profile" | "preferences" | "security";
+type Section = "profile" | "preferences" | "memory" | "notifications" | "security";
+
+const SECTIONS: Section[] = ["profile", "preferences", "memory", "notifications", "security"];
 
 export function Settings() {
   const { t, locale, setLocale, errorText } = useI18n();
   const { user, setUser, balance } = useSession();
   const toast = useToast();
-  const [section, setSection] = useState<Section>("profile");
+  const [section, setSection] = useState<Section>(() => {
+    const h = location.hash.slice(1) as Section;
+    return SECTIONS.includes(h) ? h : "profile";
+  });
   const [name, setName] = useState(user!.name);
   const [pw, setPw] = useState({ current: "", next: "" });
   const [em, setEm] = useState({ email: "", password: "", code: "", sent: false });
@@ -59,6 +65,8 @@ export function Settings() {
   const nav: { id: Section; icon: any; label: string }[] = [
     { id: "profile", icon: User, label: t("settings.profile") },
     { id: "preferences", icon: SlidersHorizontal, label: t("settings.preferences") },
+    { id: "memory", icon: Brain, label: t("memory.title") },
+    { id: "notifications", icon: Bell, label: t("settings.connections") },
     { id: "security", icon: Shield, label: t("settings.security") }
   ];
   const others = sessions.filter((s) => !s.current);
@@ -125,6 +133,14 @@ export function Settings() {
                   </select>
                 </Row>
               </div>
+            )}
+            {section === "memory" && <MemorySettings />}
+            {section === "notifications" && (
+              <>
+                <AppInstallSettings />
+                <NotificationSettings />
+                <TelegramSettings />
+              </>
             )}
             {section === "security" && (
               <>

@@ -11,6 +11,7 @@ import { buildSystemPrompt, detectLanguage } from "../services/ai/prompt.js";
 import { getBalanceView } from "../services/tokens.js";
 import { multerLimits, presentFile, processUpload } from "../services/uploads.js";
 import { messageToModel } from "../services/chat.js";
+import { publicModelId, publicModels } from "../services/ai/models.js";
 import type { ChatMessage } from "../services/ai/providerManager.js";
 import { env } from "../config/env.js";
 
@@ -124,7 +125,7 @@ async function chatHandler(req: Request, res: Response) {
         id,
         object: "chat.completion",
         created,
-        model: out.result.model,
+        model: publicModelId(out.result.model),
         choices: [{ index: 0, message: { role: "assistant", content: out.result.content }, finish_reason: out.result.finishReason || "stop" }],
         usage: { prompt_tokens: out.usage.promptTokens, completion_tokens: out.usage.completionTokens, total_tokens: out.usage.totalTokens, estimated: out.usage.estimated },
         obsydia: { remaining_tokens: out.balance?.remaining ?? null }
@@ -158,14 +159,14 @@ async function chatHandler(req: Request, res: Response) {
       via: "api",
       refId: id,
       signal: controller.signal,
-      onDelta: (t) => write({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta: { content: t }, finish_reason: null }] })
+      onDelta: (t) => write({ id, object: "chat.completion.chunk", created, model: publicModelId(model), choices: [{ index: 0, delta: { content: t }, finish_reason: null }] })
     });
     res.locals.tokens = out.usage.totalTokens;
     write({
       id,
       object: "chat.completion.chunk",
       created,
-      model: out.result.model,
+      model: publicModelId(out.result.model),
       choices: [{ index: 0, delta: {}, finish_reason: out.result.finishReason || "stop" }],
       usage: { prompt_tokens: out.usage.promptTokens, completion_tokens: out.usage.completionTokens, total_tokens: out.usage.totalTokens, estimated: out.usage.estimated }
     });
@@ -187,11 +188,11 @@ apiV1Router.get("/models", async (_req, res) => {
   const s = await getAiSettings();
   res.json({
     object: "list",
-    data: s.models.map((id) => ({
-      id,
+    data: publicModels(s.model, s.models).map((m) => ({
+      id: m.id,
       object: "model",
-      owned_by: env().AI_PROVIDER,
-      default: id === s.model,
+      owned_by: "obsydia",
+      default: m.default,
       capabilities: { streaming: true, vision: s.capabilities.vision, audio: s.capabilities.audio, tools: s.capabilities.tools }
     }))
   });
