@@ -6,6 +6,7 @@ import { useI18n } from "../lib/i18n";
 import { useSession } from "../lib/session";
 import { Logo, Mark } from "../components/Logo";
 import { Markdown } from "../components/Markdown";
+import { AssistantAvatar } from "../components/AssistantAvatar";
 
 function PublicFrame({ children, cta }: { children: React.ReactNode; cta: string }) {
   const { t } = useI18n();
@@ -136,7 +137,7 @@ export function PublicAssistant() {
           <div className="center-screen" style={{ minHeight: 300 }}><Loader2 className="spin" size={20} /></div>
         ) : (
           <div className="card pub-asst">
-            <div className="asst-avatar lg" style={{ background: `${d.color}22`, borderColor: `${d.color}55` }}>{d.emoji}</div>
+            <AssistantAvatar name={d.name} color={d.color} size={76} />
             <h1>{d.name}</h1>
             {d.description && <p className="muted">{d.description}</p>}
             <div className="dim" style={{ fontSize: 13 }}>{t("assistants.by", { name: d.authorName || "—" })} · {t("assistants.uses", { n: formatNumber(d.uses, locale) })}</div>

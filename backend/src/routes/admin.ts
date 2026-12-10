@@ -506,7 +506,7 @@ adminRouter.get("/community", async (req, res) => {
     const list = await Assistant.find({ visibility: { $in: ["public", "unlisted"] } }).sort({ createdAt: -1 }).limit(200).lean<any[]>();
     const users = await User.find({ _id: { $in: list.map((a) => a.userId) } }).select("email").lean<any[]>();
     const emails = new Map(users.map((u) => [String(u._id), u.email]));
-    res.json({ items: list.map((a) => ({ id: String(a._id), title: `${a.emoji} ${a.name}`, subtitle: a.description, owner: emails.get(String(a.userId)) || "—", visibility: a.visibility, uses: a.uses, featured: a.featured, hidden: a.hidden, url: `${appEnv().APP_URL.replace(/\/$/, "")}/a/${a.slug}`, createdAt: a.createdAt })) });
+    res.json({ items: list.map((a) => ({ id: String(a._id), title: a.name, subtitle: a.description, owner: emails.get(String(a.userId)) || "—", visibility: a.visibility, uses: a.uses, featured: a.featured, hidden: a.hidden, url: `${appEnv().APP_URL.replace(/\/$/, "")}/a/${a.slug}`, createdAt: a.createdAt })) });
     return;
   }
   if (q.type === "prompts") {

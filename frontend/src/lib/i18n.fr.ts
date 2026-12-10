@@ -743,5 +743,6 @@ export const fr: Dict = {
   "err.prompt_post_limit": "Vous pouvez publier 10 prompts par jour maximum.",
   "err.knowledge_file_type": "Les fichiers de connaissance doivent être du texte, des PDF ou du code.",
   "err.push_limit": "Trop d'appareils enregistrés pour les notifications.",
-  "rewards.streakOne": "Série de 1 jour"
+  "rewards.streakOne": "Série de 1 jour",
+  "assistants.color": "Couleur"
 };

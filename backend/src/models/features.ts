@@ -63,7 +63,7 @@ const assistantSchema = new Schema(
     name: { type: String, required: true, maxlength: 60 },
     description: { type: String, default: "", maxlength: 300 },
     emoji: { type: String, default: "✨", maxlength: 16 },
-    color: { type: String, default: "#8B8B93", maxlength: 16 },
+    color: { type: String, default: "#A1A1AA", maxlength: 16 },
     instructions: { type: String, required: true, maxlength: 20000 },
     starters: { type: [String], default: [] },
     knowledgeFileIds: { type: [Schema.Types.ObjectId], default: [] },

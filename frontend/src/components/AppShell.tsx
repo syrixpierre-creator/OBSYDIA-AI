@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   PanelLeftClose, PanelLeft, SquarePen, Search, FolderKanban, KeyRound, CreditCard, Settings as SettingsIcon, Gift, Users,
-  ShieldCheck, LogOut, MoreHorizontal, Pin, PinOff, Pencil, Trash2, Sparkles, Menu, Bot, BookOpen, Trophy, Download
+  ShieldCheck, LogOut, MoreHorizontal, Pin, PinOff, Pencil, Trash2, Sparkles, Menu, SquareUserRound, BookOpen, Trophy, Download
 } from "lucide-react";
 import { InstallGuide, useInstallState } from "./InstallPrompt";
 import { Logo } from "./Logo";
@@ -141,7 +141,7 @@ function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; onNavigat
   }, []);
   const nav = [
     { to: "/app/projects", icon: FolderKanban, label: t("nav.projects") },
-    { to: "/app/assistants", icon: Bot, label: t("nav.assistants") },
+    { to: "/app/assistants", icon: SquareUserRound, label: t("nav.assistants") },
     { to: "/app/prompts", icon: BookOpen, label: t("nav.prompts") },
     { to: "/app/rewards", icon: Trophy, label: t("nav.rewards"), dot: bonusReady },
     { to: "/app/developer", icon: KeyRound, label: t("nav.developer") },

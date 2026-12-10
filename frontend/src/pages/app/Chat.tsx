@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { ShareDialog } from "../../components/ShareDialog";
 import { VoiceMode } from "../../components/VoiceMode";
+import { AssistantAvatar } from "../../components/AssistantAvatar";
 import { dictate, speakText, speechLang, speechRecognitionSupported, speechSynthesisSupported, type Dictation } from "../../lib/speech";
 import { api, ApiError, formatBytes, formatNumber, streamPost } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
@@ -680,7 +681,7 @@ export function ChatPage() {
         <div className="chat-actions">
           {assistant && (
             <Link to="/app/assistants" className="chat-asst" title={assistant.description}>
-              <span>{assistant.emoji}</span> <span className="truncate">{assistant.name}</span>
+              <AssistantAvatar name={assistant.name} color={assistant.color} size={20} /> <span className="truncate">{assistant.name}</span>
             </Link>
           )}
           {messages.length > 0 && (
@@ -695,13 +696,13 @@ export function ChatPage() {
         open={voiceOpen}
         onClose={() => setVoiceOpen(false)}
         lang={user?.preferences.aiLanguage}
-        title={assistant ? `${assistant.emoji} ${assistant.name}` : undefined}
+        title={assistant ? assistant.name : undefined}
         onAsk={(text) => send(text, { plain: true })}
       />
       <div className="thread" ref={threadRef} onScroll={onScroll}>
         {showWelcome && assistant ? (
           <div className="welcome">
-            <div className="asst-avatar lg" style={{ background: `${assistant.color}22`, borderColor: `${assistant.color}55` }}>{assistant.emoji}</div>
+            <AssistantAvatar name={assistant.name} color={assistant.color} size={64} />
             <h1 style={{ marginTop: 18 }}>{assistant.name}</h1>
             {assistant.description && <p>{assistant.description}</p>}
             <div className="dim" style={{ fontSize: 12.5, margin: "6px 0 24px" }}>{t("assistants.by", { name: assistant.authorName || "—" })}</div>

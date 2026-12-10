@@ -17,7 +17,7 @@ const schema = z.object({
   name: z.string().trim().min(2).max(60),
   description: z.string().trim().max(300).default(""),
   emoji: z.string().trim().min(1).max(16).default("✨"),
-  color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).default("#8B8B93"),
+  color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).default("#A1A1AA"),
   instructions: z.string().trim().min(10).max(20000),
   starters: z.array(z.string().trim().min(2).max(200)).max(4).default([]),
   knowledgeFileIds: z.array(objectId).max(5).default([]),
@@ -98,7 +98,7 @@ assistantsRouter.delete("/:id", async (req, res) => {
 
 assistantsRouter.post("/:id/chat", writeLimiter, async (req, res) => {
   const { a, own } = await findVisible(req, String(req.params.id));
-  const conv = await Conversation.create({ userId: req.user._id, title: `${a.emoji} ${a.name}`.slice(0, 200), assistantId: a._id });
+  const conv = await Conversation.create({ userId: req.user._id, title: a.name.slice(0, 200), assistantId: a._id });
   if (!own) await Assistant.updateOne({ _id: a._id }, { $inc: { uses: 1 } });
   res.status(201).json({ conversation: { id: String(conv._id), title: conv.title, lastMessageAt: conv.lastMessageAt, messageCount: 0, projectId: null, pinned: false, assistantId: String(a._id), createdAt: conv.createdAt } });
 });

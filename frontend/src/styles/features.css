@@ -156,3 +156,7 @@
 .pub-asst p { margin: 0; }
 .pub-starters { display: grid; gap: 8px; width: 100%; margin-top: 16px; }
 .suggestion.static { cursor: default; }
+.asst-mono { display: grid; place-items: center; flex-shrink: 0; border: 1px solid; font-weight: 650; letter-spacing: 0.02em; line-height: 1; box-shadow: inset 0 1px 0 rgba(255,255,255,.06); font-family: var(--font-sans); }
+.asst-mono span { opacity: .95; }
+.chat-asst .asst-mono { font-size: 9px !important; }
+.pub-asst .asst-mono { margin: 0 auto; }

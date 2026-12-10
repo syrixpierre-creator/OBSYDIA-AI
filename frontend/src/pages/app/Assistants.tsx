@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Bot, Copy, Loader2, Pencil, Plus, Search, Trash2, Upload, X, Star, MessageSquare, Lock, Link2, Globe2 } from "lucide-react";
+import { SquareUserRound, Copy, Loader2, Pencil, Plus, Search, Trash2, Upload, X, Star, MessageSquare, Lock, Link2, Globe2 } from "lucide-react";
 import { api, formatBytes, formatNumber } from "../../lib/api";
 import { useI18n, type TKey } from "../../lib/i18n";
 import { useSession } from "../../lib/session";
 import { useConversations } from "../../lib/conversations";
 import { useToast } from "../../components/Toast";
 import { Modal } from "../../components/Modal";
+import { AssistantAvatar } from "../../components/AssistantAvatar";
 
 interface Knowledge {
   id: string;
@@ -32,19 +33,14 @@ interface Assistant {
   knowledge?: Knowledge[];
 }
 
-const COLORS = ["#8B8B93", "#E5484D", "#F59E0B", "#22C55E", "#3B82F6", "#A855F7", "#EC4899", "#14B8A6"];
-const EMOJIS = ["✨", "🤖", "🧠", "💻", "📚", "✍️", "📈", "🎨", "🧪", "🎯", "💬", "🚀"];
+const COLORS = ["#A1A1AA", "#E5484D", "#D6A354", "#3FB68B", "#6E8EF5", "#9B7BF0", "#E06C9F", "#3AAFA9"];
 
 type Draft = { id?: string; name: string; description: string; emoji: string; color: string; instructions: string; starters: string[]; visibility: Assistant["visibility"]; knowledge: Knowledge[] };
 
-const empty: Draft = { name: "", description: "", emoji: "✨", color: "#8B8B93", instructions: "", starters: [], visibility: "private", knowledge: [] };
+const empty: Draft = { name: "", description: "", emoji: "✨", color: "#A1A1AA", instructions: "", starters: [], visibility: "private", knowledge: [] };
 
-function Avatar({ a, size = 44 }: { a: { emoji: string; color: string }; size?: number }) {
-  return (
-    <div className="asst-avatar" style={{ width: size, height: size, fontSize: size * 0.5, background: `${a.color}22`, borderColor: `${a.color}55` }}>
-      {a.emoji}
-    </div>
-  );
+function Avatar({ a, size = 44 }: { a: { name: string; color: string }; size?: number }) {
+  return <AssistantAvatar name={a.name || "?"} color={a.color} size={size} />;
 }
 
 function Editor({ open, draft, onClose, onSaved, canPublish }: { open: boolean; draft: Draft; onClose: () => void; onSaved: () => void; canPublish: boolean }) {
@@ -115,13 +111,9 @@ function Editor({ open, draft, onClose, onSaved, canPublish }: { open: boolean; 
     >
       <div className="stack" style={{ gap: 14 }}>
         <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
-          <Avatar a={d} size={52} />
-          <div className="grow stack" style={{ gap: 8 }}>
-            <div className="emoji-row">
-              {EMOJIS.map((e) => (
-                <button key={e} className={d.emoji === e ? "on" : ""} onClick={() => setD({ ...d, emoji: e })}>{e}</button>
-              ))}
-            </div>
+          <Avatar a={d} size={56} />
+          <div className="grow stack" style={{ gap: 6 }}>
+            <span className="dim" style={{ fontSize: 12.5 }}>{t("assistants.color")}</span>
             <div className="emoji-row">
               {COLORS.map((c) => (
                 <button key={c} className={`color-dot ${d.color === c ? "on" : ""}`} style={{ background: c }} onClick={() => setD({ ...d, color: c })} aria-label={c} />
@@ -284,7 +276,7 @@ export function Assistants() {
           <div className="center-screen" style={{ minHeight: 200 }}><Loader2 className="spin" size={20} /></div>
         ) : list.length === 0 ? (
           <div className="card empty">
-            <Bot size={26} color="var(--text-tertiary)" />
+            <SquareUserRound size={26} color="var(--text-tertiary)" />
             <h3>{tab === "mine" ? t("assistants.emptyMine") : t("assistants.emptyExplore")}</h3>
             <p>{tab === "mine" ? t("assistants.emptyMineD") : t("assistants.emptyExploreD")}</p>
             {tab === "mine" && <button className="btn primary" style={{ marginTop: 16 }} onClick={() => setEditing({ ...empty })}><Plus size={15} /> {t("assistants.new")}</button>}

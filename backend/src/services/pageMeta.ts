@@ -28,7 +28,7 @@ export async function pageMeta(pathname: string): Promise<PageMeta | null> {
   if (asst) {
     const a = await Assistant.findOne({ slug: asst[1], visibility: { $in: ["public", "unlisted"] }, hidden: false }).select("name description emoji").lean<any>();
     if (!a) return null;
-    return { title: `${a.emoji} ${clip(a.name, 60)} · ${env().APP_NAME}`, description: clip(a.description, 180) || `Chat with ${a.name} on ${env().APP_NAME}`, url: `${base}/a/${asst[1]}` };
+    return { title: `${clip(a.name, 60)} · ${env().APP_NAME}`, description: clip(a.description, 180) || `Chat with ${a.name} on ${env().APP_NAME}`, url: `${base}/a/${asst[1]}` };
   }
   return null;
 }

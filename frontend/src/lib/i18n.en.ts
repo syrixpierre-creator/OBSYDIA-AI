@@ -741,7 +741,8 @@ export const en = {
   "err.prompt_post_limit": "You can publish up to 10 prompts per day.",
   "err.knowledge_file_type": "Knowledge files must be text, PDF or code.",
   "err.push_limit": "Too many devices registered for notifications.",
-  "rewards.streakOne": "1-day streak"
+  "rewards.streakOne": "1-day streak",
+  "assistants.color": "Colour"
 };
 
 export type Dict = Record<keyof typeof en, string>;
