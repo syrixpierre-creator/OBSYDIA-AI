@@ -328,6 +328,8 @@ All of these work out of the box except the four that need an external service:
 
 If the server already runs Caddy (installed with apt, as a system service) for other websites, do not let the bundled Caddy take ports 80/443. Set `PROXY_MODE=system` in `.env` and run `sudo ./update.sh`: the bundled Caddy container is removed, the app listens on `127.0.0.1:APP_HOST_PORT` (8787 by default), and `/etc/caddy/obsydia.caddy` is written and imported into `/etc/caddy/Caddyfile`. With `SITES_BASE_DOMAIN` set, an `on_demand_tls` option is added to the global block. The existing sites are left as they are; the Caddyfile is backed up first, checked with `caddy validate` and restored automatically if the check fails.
 
+If another proxy already owns ports 80/443 (nginx, Traefik, or a Caddy running in another container), set `PROXY_MODE=none`: only `app` and `mongo` run, and your proxy forwards the domain to `127.0.0.1:APP_HOST_PORT`, or to `obsydia-app-1:8080` if it runs in Docker on the `obsydia_default` network.
+
 ### Telegram without a website account
 
 People who write to the bot without a linked account get a Telegram-only account automatically (no email, no password) on the Free plan. `/plans` shows Pro and Premium with the same token quota and reset interval as on the website, and they pay inside Telegram with Stars (currency `XTR`, no payment provider needed). A payment gives `TELEGRAM_PLAN_DAYS` days (30 by default, no auto-renewal); paying again for the same plan extends it. If the person later links a website account with `/start CODE`, their conversations, payments and any higher Telegram plan move to that account.

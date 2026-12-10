@@ -26,6 +26,9 @@ if [[ "$PROXY_MODE" == "system" ]]; then
   docker compose rm -sf caddy >/dev/null 2>&1 || true
   docker compose up -d --remove-orphans app mongo
   ./scripts/system-caddy.sh
+elif [[ "$PROXY_MODE" == "none" ]]; then
+  docker compose rm -sf caddy >/dev/null 2>&1 || true
+  docker compose up -d --remove-orphans app mongo
 else
   docker compose up -d --remove-orphans
   docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile </dev/null >/dev/null 2>&1 || docker compose restart caddy >/dev/null 2>&1 || true
