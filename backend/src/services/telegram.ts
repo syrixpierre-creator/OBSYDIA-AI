@@ -8,6 +8,7 @@ import { buildContext } from "./chat.js";
 import { memoryPrompt, extractMemories } from "./memory.js";
 import { getAiSettings } from "./settings.js";
 import { getBalanceView } from "./tokens.js";
+import { personaPrompt } from "./persona.js";
 
 let bot: { username: string; at: number } | null = null;
 const queues = new Map<string, Promise<void>>();
@@ -158,7 +159,8 @@ async function handleChat(link: any, user: any, text: string) {
   try {
     const settings = await getAiSettings();
     const mem = await memoryPrompt(user);
-    const extra = [mem, "You are chatting through Telegram. Keep answers reasonably concise and avoid wide tables."].filter(Boolean).join("\n\n");
+    const persona = user.preferences?.aiName ? personaPrompt({ name: user.preferences.aiName, owner: "self" }) : "";
+    const extra = [persona, mem, "You are chatting through Telegram. Keep answers reasonably concise and avoid wide tables."].filter(Boolean).join("\n\n");
     const messages = await buildContext({ conversationId: conv._id, userId: user._id, beforeDate: assistant.createdAt, excludeId: assistant._id, settings, user, extra });
     const out = await runCompletion({ userId: user._id, messages, feature: "telegram", via: "app", refId: String(assistant._id) });
     await Message.updateOne(

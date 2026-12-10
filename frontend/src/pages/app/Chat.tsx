@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowUp, Square, Paperclip, Mic, Hammer, Copy, RefreshCw, ThumbsUp, ThumbsDown, Volume2, VolumeX, Pencil, X, FileText,
@@ -39,6 +39,7 @@ interface AssistantInfo {
   name: string;
   description: string;
   emoji: string;
+  avatarUrl?: string | null;
   color: string;
   starters: string[];
   authorName: string;
@@ -164,8 +165,9 @@ function Sources({ sources }: { sources: Source[] }) {
 }
 
 function MessageView({
-  m, last, busy, onRegenerate, onEdit, project, onProjectUpdate
+  m, last, busy, onRegenerate, onEdit, project, onProjectUpdate, avatar
 }: {
+  avatar: ReactNode;
   m: Msg;
   last: boolean;
   busy: boolean;
@@ -237,7 +239,7 @@ function MessageView({
   const streaming = m.status === "streaming";
   return (
     <div className="msg">
-      <img className="msg-ai-avatar mark" src="/obsydia-avatar.png" alt="" />
+      {avatar}
       <div className="msg-body">
         {streaming && !m.content ? (
           m.stage === "searching" ? (
@@ -663,6 +665,15 @@ export function ChatPage() {
     const build = /^build:\s*/i.test(s);
     return { icon: build ? Hammer : icons[i % icons.length]!, text: s.replace(/^build:\s*/i, ""), build };
   });
+  const personaName = user?.preferences.aiName || "";
+  const personaPhoto = user?.preferences.aiAvatarUrl || null;
+  const aiAvatar = assistant ? (
+    <AssistantAvatar name={assistant.name} color={assistant.color} src={assistant.avatarUrl} size={30} />
+  ) : personaName || personaPhoto ? (
+    <AssistantAvatar name={personaName || "OBSYDIA"} src={personaPhoto} size={30} />
+  ) : (
+    <img className="msg-ai-avatar mark" src="/obsydia-avatar.png" alt="" />
+  );
   const voiceAvailable = speechRecognitionSupported() && speechSynthesisSupported();
   const searchOn = Boolean(config?.features?.webSearch);
   const welcomeTitle = (locale === "fr" ? config?.ai.welcomeMessageFr : config?.ai.welcomeMessage) || config?.ai.welcomeMessage;
@@ -672,7 +683,7 @@ export function ChatPage() {
     ? t("chat.placeholderBuild")
     : docFormat
       ? t("chat.placeholderDoc", { format: DOC_FORMATS.find((f) => f.id === docFormat)!.label })
-      : t("chat.placeholder", { name: assistant?.name || config?.ai.displayName || "OBSYDIA" });
+      : t("chat.placeholder", { name: assistant?.name || personaName || config?.ai.displayName || "OBSYDIA" });
   const showWelcome = messages.length === 0 && !loading && (!id || assistant);
 
   return (
@@ -681,7 +692,7 @@ export function ChatPage() {
         <div className="chat-actions">
           {assistant && (
             <Link to="/app/assistants" className="chat-asst" title={assistant.description}>
-              <AssistantAvatar name={assistant.name} color={assistant.color} size={20} /> <span className="truncate">{assistant.name}</span>
+              <AssistantAvatar name={assistant.name} color={assistant.color} src={assistant.avatarUrl} size={20} /> <span className="truncate">{assistant.name}</span>
             </Link>
           )}
           {messages.length > 0 && (
@@ -696,13 +707,13 @@ export function ChatPage() {
         open={voiceOpen}
         onClose={() => setVoiceOpen(false)}
         lang={user?.preferences.aiLanguage}
-        title={assistant ? assistant.name : undefined}
+        title={assistant ? assistant.name : personaName || undefined}
         onAsk={(text) => send(text, { plain: true })}
       />
       <div className="thread" ref={threadRef} onScroll={onScroll}>
         {showWelcome && assistant ? (
           <div className="welcome">
-            <AssistantAvatar name={assistant.name} color={assistant.color} size={64} />
+            <AssistantAvatar name={assistant.name} color={assistant.color} src={assistant.avatarUrl} size={64} />
             <h1 style={{ marginTop: 18 }}>{assistant.name}</h1>
             {assistant.description && <p>{assistant.description}</p>}
             <div className="dim" style={{ fontSize: 12.5, margin: "6px 0 24px" }}>{t("assistants.by", { name: assistant.authorName || "—" })}</div>
@@ -719,8 +730,8 @@ export function ChatPage() {
           </div>
         ) : showWelcome ? (
           <div className="welcome">
-            <Mark size={56} />
-            <h1 style={{ marginTop: 20 }}>{welcomeTitle}</h1>
+            {personaName || personaPhoto ? <AssistantAvatar name={personaName || "OBSYDIA"} src={personaPhoto} size={56} /> : <Mark size={56} />}
+            <h1 style={{ marginTop: 20 }}>{personaName ? t("persona.welcome", { name: personaName }) : welcomeTitle}</h1>
             {welcomeSub && <p>{welcomeSub}</p>}
             <div className="suggestions">
               {suggestions.map((s) => (
@@ -745,6 +756,7 @@ export function ChatPage() {
               ? [1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: 18, width: `${90 - i * 15}%`, margin: "18px 0" }} />)
               : messages.map((m) => (
                   <MessageView
+                    avatar={aiAvatar}
                     key={m.id}
                     m={m}
                     last={m.id === lastAssistant?.id}
@@ -759,7 +771,7 @@ export function ChatPage() {
               .filter((p) => !messages.some((m) => m.role === "assistant" && m.projectId === p.id))
               .map((p) => (
                 <div className="msg" key={p.id}>
-                  <img className="msg-ai-avatar mark" src="/obsydia-avatar.png" alt="" />
+                  {aiAvatar}
                   <div className="msg-body">
                     <ProjectCard initial={p} onUpdate={() => id && load(id)} />
                   </div>

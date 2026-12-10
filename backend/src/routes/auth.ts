@@ -13,6 +13,7 @@ import { ensureBalance } from "../services/tokens.js";
 import { sendEmail } from "../lib/mailer.js";
 import { audit } from "../lib/audit.js";
 import { randomToken, signPayload, verifyPayload } from "../lib/crypto.js";
+import { AVATAR_URL, cleanPersonaName } from "../services/persona.js";
 
 export const authRouter = Router();
 
@@ -199,7 +200,9 @@ authRouter.patch("/profile", requireAuth, async (req, res) => {
       name: z.string().trim().min(2).max(80).optional(),
       locale: z.enum(["en", "fr"]).optional(),
       aiLanguage: z.enum(["auto", "en", "fr"]).optional(),
-      memory: z.boolean().optional()
+      memory: z.boolean().optional(),
+      aiName: z.string().max(80).optional(),
+      aiAvatarUrl: z.string().regex(AVATAR_URL).nullable().optional()
     })
   );
   const set: Record<string, unknown> = {};
@@ -207,6 +210,8 @@ authRouter.patch("/profile", requireAuth, async (req, res) => {
   if (input.locale) set.locale = input.locale;
   if (input.aiLanguage) set["preferences.aiLanguage"] = input.aiLanguage;
   if (input.memory !== undefined) set["preferences.memory"] = input.memory;
+  if (input.aiName !== undefined) set["preferences.aiName"] = cleanPersonaName(input.aiName);
+  if (input.aiAvatarUrl !== undefined) set["preferences.aiAvatarUrl"] = input.aiAvatarUrl;
   await User.updateOne({ _id: req.user._id }, { $set: set });
   res.json({ user: publicUser(await User.findById(req.user._id)) });
 });

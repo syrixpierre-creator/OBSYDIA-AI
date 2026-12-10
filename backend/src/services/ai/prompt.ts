@@ -1,5 +1,6 @@
 import { env } from "../../config/env.js";
 import type { AiSettings } from "../settings.js";
+import { coreRulesReminder } from "../persona.js";
 
 export const CREATOR_ANSWER_EN = (creator: string, app: string) =>
   `I was created by ${creator}, the developer and founder of ${app}.`;
@@ -40,7 +41,7 @@ export function buildSystemPrompt(settings: AiSettings, opts: { userLanguage: "a
   ];
   if (opts.userName) lines.push(`The user's name is ${opts.userName}.`);
   if (opts.mode === "api") lines.push("You are being accessed through the OBSYDIA developer API.");
-  if (opts.extra) lines.push("", opts.extra);
+  if (opts.extra) lines.push("", opts.extra, "", coreRulesReminder());
   return lines.join("\n");
 }
 

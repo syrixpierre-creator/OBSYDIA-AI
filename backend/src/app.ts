@@ -36,6 +36,7 @@ import { telegramRouter, telegramWebhookRouter } from "./routes/telegram.js";
 import { serveSite } from "./services/sites.js";
 import { adsActiveSync, getAds } from "./services/ads.js";
 import { pageMeta, withMeta } from "./services/pageMeta.js";
+import { avatarsRouter, publicAvatarsRouter } from "./routes/avatars.js";
 
 const startedAt = Date.now();
 
@@ -159,7 +160,9 @@ export function createApp() {
   app.use((req, res, next) => (req.path.startsWith("/api/admin") ? jsonLarge : jsonSmall)(req, res, next));
   app.use(mongoSanitize);
   app.use("/api", loadUser, csrfProtection);
+  app.use("/api/public/avatars", publicAvatarsRouter);
   app.use("/api/public", publicRouter);
+  app.use("/api/avatars", avatarsRouter);
   app.use("/api/auth", authRouter);
   app.use("/api/chat", chatRouter);
   app.use("/api/files", filesRouter);

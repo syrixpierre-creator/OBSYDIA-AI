@@ -160,3 +160,11 @@
 .asst-mono span { opacity: .95; }
 .chat-asst .asst-mono { font-size: 9px !important; }
 .pub-asst .asst-mono { margin: 0 auto; }
+.asst-photo { object-fit: cover; flex-shrink: 0; border: 1px solid var(--border-strong); background: var(--surface-secondary); display: block; }
+.avatar-picker { display: flex; align-items: center; gap: 14px; }
+.avatar-picker-btn { position: relative; border-radius: 16px; padding: 0; }
+.avatar-picker-overlay { position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: rgba(0,0,0,.55); color: #fff; opacity: 0; transition: opacity .15s; }
+.avatar-picker-btn:hover .avatar-picker-overlay, .avatar-picker-btn:focus-visible .avatar-picker-overlay, .avatar-picker-btn:disabled .avatar-picker-overlay { opacity: 1; }
+.msg-ai-avatar.asst-photo, .msg .asst-mono { margin-top: 2px; }
+.persona-lock { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 10px; background: var(--surface-secondary); border: 1px solid var(--border); font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
+.persona-lock svg { flex-shrink: 0; margin-top: 2px; color: var(--success); }

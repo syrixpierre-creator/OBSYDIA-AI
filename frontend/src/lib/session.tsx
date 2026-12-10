@@ -16,7 +16,7 @@ export interface User {
   referralCode: string;
   hasPassword: boolean;
   googleLinked: boolean;
-  preferences: { aiLanguage: "auto" | "en" | "fr"; memory?: boolean };
+  preferences: { aiLanguage: "auto" | "en" | "fr"; memory?: boolean; aiName?: string; aiAvatarUrl?: string | null };
   createdAt: string;
 }
 

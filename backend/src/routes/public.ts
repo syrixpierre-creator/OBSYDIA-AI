@@ -98,5 +98,5 @@ publicRouter.get("/shares/:slug", async (req, res) => {
 publicRouter.get("/assistants/:slug", async (req, res) => {
   const a = await Assistant.findOne({ slug: parse(z.string().regex(/^[A-Za-z0-9_-]{3,90}$/), String(req.params.slug)), visibility: { $in: ["public", "unlisted"] }, hidden: false }).lean<any>();
   if (!a) throw notFound("assistant_not_found");
-  res.json({ assistant: { slug: a.slug, name: a.name, description: a.description, emoji: a.emoji, color: a.color, starters: a.starters, authorName: a.authorName, uses: a.uses } });
+  res.json({ assistant: { slug: a.slug, name: a.name, description: a.description, emoji: a.emoji, avatarUrl: a.avatarUrl || null, color: a.color, starters: a.starters, authorName: a.authorName, uses: a.uses } });
 });

@@ -744,5 +744,16 @@ export const fr: Dict = {
   "err.knowledge_file_type": "Les fichiers de connaissance doivent être du texte, des PDF ou du code.",
   "err.push_limit": "Trop d'appareils enregistrés pour les notifications.",
   "rewards.streakOne": "Série de 1 jour",
-  "assistants.color": "Couleur"
+  "assistants.color": "Couleur",
+  "persona.title": "Personnaliser mon IA",
+  "persona.desc": "Donnez à votre IA son propre nom et sa photo. Ils apparaissent dans vos discussions, le mode vocal et Telegram.",
+  "persona.name": "Nom de l'IA",
+  "persona.photo": "Photo",
+  "persona.addPhoto": "Ajouter une photo",
+  "persona.changePhoto": "Changer la photo",
+  "persona.removePhoto": "Retirer",
+  "persona.lock": "Seuls le nom et la photo changent. Son comportement, ses règles, sa qualité et son identité restent ceux d'{app} : elle ne prétendra jamais avoir un autre créateur ni être quelqu'un d'autre.",
+  "persona.reset": "Revenir à {name}",
+  "persona.welcome": "Salut, moi c'est {name}. Comment puis-je t'aider ?",
+  "err.avatar_invalid": "La photo doit être une image PNG, JPEG ou WebP de moins de 3 Mo."
 };

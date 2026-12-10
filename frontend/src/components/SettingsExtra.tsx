@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Bell, BellOff, Brain, Download, ExternalLink, Loader2, Plus, Send, Trash2, Check, Smartphone } from "lucide-react";
+import { ShieldCheck, Bell, BellOff, Brain, Download, ExternalLink, Loader2, Plus, Send, Trash2, Check, Smartphone } from "lucide-react";
 import { api, relativeTime } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { useSession } from "../lib/session";
 import { useToast } from "./Toast";
 import { currentPushSubscription, disablePush, enablePush, isStandalone, platform, pushSupported } from "../lib/pwa";
 import { InstallGuide, useInstallState } from "./InstallPrompt";
+import { AvatarPicker } from "./AssistantAvatar";
 
 function Row({ title, desc, children }: { title: string; desc?: ReactNode; children: ReactNode }) {
   return (
@@ -263,6 +264,49 @@ export function AppInstallSettings() {
       </Row>
       <div className="set-form"><div className="dim row" style={{ gap: 6, fontSize: 12.5 }}><Smartphone size={13} /> {t("install.body")}</div></div>
       <InstallGuide open={open} onClose={() => setOpen(false)} />
+    </div>
+  );
+}
+
+export function PersonaSettings() {
+  const { t, errorText } = useI18n();
+  const { user, config, setUser } = useSession();
+  const toast = useToast();
+  const [name, setName] = useState(user?.preferences.aiName || "");
+  const [photo, setPhoto] = useState<string | null>(user?.preferences.aiAvatarUrl || null);
+  const [busy, setBusy] = useState(false);
+  const base = config?.ai.displayName || "OBSYDIA";
+  const dirty = name.trim() !== (user?.preferences.aiName || "") || photo !== (user?.preferences.aiAvatarUrl || null);
+  const save = async (patch: { aiName: string; aiAvatarUrl: string | null }) => {
+    setBusy(true);
+    try {
+      const r = await api.patch("/api/auth/profile", patch);
+      setUser(r.user);
+      setName(r.user.preferences.aiName || "");
+      setPhoto(r.user.preferences.aiAvatarUrl || null);
+      toast(t("common.saved"));
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="set-group">
+      <div className="set-group-head">{t("persona.title")}</div>
+      <div className="set-form">
+        <p className="set-row-desc" style={{ margin: 0 }}>{t("persona.desc")}</p>
+        <AvatarPicker name={name.trim() || base} src={photo} onChange={setPhoto} size={64} />
+        <label className="field" style={{ maxWidth: 360 }}>
+          <span>{t("persona.name")}</span>
+          <input className="input" maxLength={40} value={name} placeholder={base} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <div className="persona-lock"><ShieldCheck size={15} /><span>{t("persona.lock", { app: config?.app.name || "OBSYDIA AI" })}</span></div>
+        <div className="row" style={{ gap: 8 }}>
+          <button className="btn primary" disabled={!dirty || busy} onClick={() => save({ aiName: name.trim(), aiAvatarUrl: photo })}>{busy && <Loader2 size={14} className="spin" />} {t("common.save")}</button>
+          {(user?.preferences.aiName || user?.preferences.aiAvatarUrl) && <button className="btn ghost" disabled={busy} onClick={() => save({ aiName: "", aiAvatarUrl: null })}>{t("persona.reset", { name: base })}</button>}
+        </div>
+      </div>
     </div>
   );
 }

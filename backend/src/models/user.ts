@@ -28,6 +28,8 @@ const userSchema = new Schema(
     preferences: {
       theme: { type: String, default: "dark" },
       aiLanguage: { type: String, enum: ["auto", "en", "fr"], default: "auto" },
+      aiName: { type: String, default: "", maxlength: 40 },
+      aiAvatarUrl: { type: String, default: null, maxlength: 120 },
       memory: { type: Boolean, default: true }
     }
   },

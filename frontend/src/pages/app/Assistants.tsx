@@ -7,7 +7,7 @@ import { useSession } from "../../lib/session";
 import { useConversations } from "../../lib/conversations";
 import { useToast } from "../../components/Toast";
 import { Modal } from "../../components/Modal";
-import { AssistantAvatar } from "../../components/AssistantAvatar";
+import { AssistantAvatar, AvatarPicker } from "../../components/AssistantAvatar";
 
 interface Knowledge {
   id: string;
@@ -22,6 +22,7 @@ interface Assistant {
   name: string;
   description: string;
   emoji: string;
+  avatarUrl?: string | null;
   color: string;
   starters: string[];
   visibility: "private" | "unlisted" | "public";
@@ -35,12 +36,12 @@ interface Assistant {
 
 const COLORS = ["#A1A1AA", "#E5484D", "#D6A354", "#3FB68B", "#6E8EF5", "#9B7BF0", "#E06C9F", "#3AAFA9"];
 
-type Draft = { id?: string; name: string; description: string; emoji: string; color: string; instructions: string; starters: string[]; visibility: Assistant["visibility"]; knowledge: Knowledge[] };
+type Draft = { id?: string; name: string; description: string; emoji: string; avatarUrl: string | null; color: string; instructions: string; starters: string[]; visibility: Assistant["visibility"]; knowledge: Knowledge[] };
 
-const empty: Draft = { name: "", description: "", emoji: "✨", color: "#A1A1AA", instructions: "", starters: [], visibility: "private", knowledge: [] };
+const empty: Draft = { name: "", description: "", emoji: "✨", avatarUrl: null, color: "#A1A1AA", instructions: "", starters: [], visibility: "private", knowledge: [] };
 
-function Avatar({ a, size = 44 }: { a: { name: string; color: string }; size?: number }) {
-  return <AssistantAvatar name={a.name || "?"} color={a.color} size={size} />;
+function Avatar({ a, size = 44 }: { a: { name: string; color: string; avatarUrl?: string | null }; size?: number }) {
+  return <AssistantAvatar name={a.name || "?"} color={a.color} src={a.avatarUrl} size={size} />;
 }
 
 function Editor({ open, draft, onClose, onSaved, canPublish }: { open: boolean; draft: Draft; onClose: () => void; onSaved: () => void; canPublish: boolean }) {
@@ -75,6 +76,7 @@ function Editor({ open, draft, onClose, onSaved, canPublish }: { open: boolean; 
         name: d.name.trim(),
         description: d.description.trim(),
         emoji: d.emoji,
+        avatarUrl: d.avatarUrl,
         color: d.color,
         instructions: d.instructions.trim(),
         starters: d.starters.map((s) => s.trim()).filter((s) => s.length >= 2),
@@ -111,7 +113,7 @@ function Editor({ open, draft, onClose, onSaved, canPublish }: { open: boolean; 
     >
       <div className="stack" style={{ gap: 14 }}>
         <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
-          <Avatar a={d} size={56} />
+          <AvatarPicker name={d.name} color={d.color} src={d.avatarUrl} onChange={(avatarUrl) => setD({ ...d, avatarUrl })} />
           <div className="grow stack" style={{ gap: 6 }}>
             <span className="dim" style={{ fontSize: 12.5 }}>{t("assistants.color")}</span>
             <div className="emoji-row">
@@ -224,7 +226,7 @@ export function Assistants() {
     try {
       const r = await api.get(`/api/assistants/${a.id}`);
       const x: Assistant = r.assistant;
-      setEditing({ id: x.id, name: x.name, description: x.description, emoji: x.emoji, color: x.color, instructions: x.instructions || "", starters: x.starters, visibility: x.visibility, knowledge: x.knowledge || [] });
+      setEditing({ id: x.id, name: x.name, description: x.description, emoji: x.emoji, avatarUrl: x.avatarUrl || null, color: x.color, instructions: x.instructions || "", starters: x.starters, visibility: x.visibility, knowledge: x.knowledge || [] });
     } catch (e) {
       toast(errorText(e), "error");
     }

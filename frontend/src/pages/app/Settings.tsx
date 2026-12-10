@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Monitor, Smartphone, Loader2, User, SlidersHorizontal, Shield, Laptop, Brain, Bell } from "lucide-react";
-import { AppInstallSettings, MemorySettings, NotificationSettings, TelegramSettings } from "../../components/SettingsExtra";
+import { AppInstallSettings, PersonaSettings, MemorySettings, NotificationSettings, TelegramSettings } from "../../components/SettingsExtra";
 import { api, formatDate, formatNumber, relativeTime } from "../../lib/api";
 import { useI18n, type TKey } from "../../lib/i18n";
 import { useSession } from "../../lib/session";
@@ -116,6 +116,7 @@ export function Settings() {
                 </div>
               </>
             )}
+            {section === "preferences" && <PersonaSettings />}
             {section === "preferences" && (
               <div className="set-group">
                 <div className="set-group-head">{t("settings.preferences")}</div>

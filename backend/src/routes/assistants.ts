@@ -7,6 +7,7 @@ import { limiter } from "../lib/rateLimit.js";
 import { Assistant, Conversation, UploadedFile } from "../models/index.js";
 import { getPlan } from "../services/settings.js";
 import { knowledgeFiles, newAssistantSlug, presentAssistant } from "../services/assistants.js";
+import { AVATAR_URL } from "../services/persona.js";
 
 export const assistantsRouter = Router();
 assistantsRouter.use(requireVerified);
@@ -17,6 +18,7 @@ const schema = z.object({
   name: z.string().trim().min(2).max(60),
   description: z.string().trim().max(300).default(""),
   emoji: z.string().trim().min(1).max(16).default("✨"),
+  avatarUrl: z.string().regex(AVATAR_URL).nullable().default(null),
   color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).default("#A1A1AA"),
   instructions: z.string().trim().min(10).max(20000),
   starters: z.array(z.string().trim().min(2).max(200)).max(4).default([]),

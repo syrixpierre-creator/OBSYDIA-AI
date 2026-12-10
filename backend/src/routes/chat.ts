@@ -17,6 +17,7 @@ import { titleFrom } from "../services/ai/prompt.js";
 import { publicModelId } from "../services/ai/models.js";
 import { env } from "../config/env.js";
 import { limiter } from "../lib/rateLimit.js";
+import { personaPrompt } from "../services/persona.js";
 
 export const chatRouter = Router();
 chatRouter.use(requireVerified);
@@ -171,6 +172,7 @@ export async function chatExtras(user: any, conv: any) {
   const extras: string[] = [];
   const ap = await assistantPrompt(conv.assistantId);
   if (ap) extras.push(ap.prompt);
+  else if (user.preferences?.aiName) extras.push(personaPrompt({ name: user.preferences.aiName, owner: "self" }));
   const mem = await memoryPrompt(user);
   if (mem) extras.push(mem);
   return extras;

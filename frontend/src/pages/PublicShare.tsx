@@ -137,7 +137,7 @@ export function PublicAssistant() {
           <div className="center-screen" style={{ minHeight: 300 }}><Loader2 className="spin" size={20} /></div>
         ) : (
           <div className="card pub-asst">
-            <AssistantAvatar name={d.name} color={d.color} size={76} />
+            <AssistantAvatar name={d.name} color={d.color} src={d.avatarUrl} size={76} />
             <h1>{d.name}</h1>
             {d.description && <p className="muted">{d.description}</p>}
             <div className="dim" style={{ fontSize: 13 }}>{t("assistants.by", { name: d.authorName || "—" })} · {t("assistants.uses", { n: formatNumber(d.uses, locale) })}</div>

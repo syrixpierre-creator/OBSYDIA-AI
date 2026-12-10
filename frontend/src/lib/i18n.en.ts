@@ -742,7 +742,18 @@ export const en = {
   "err.knowledge_file_type": "Knowledge files must be text, PDF or code.",
   "err.push_limit": "Too many devices registered for notifications.",
   "rewards.streakOne": "1-day streak",
-  "assistants.color": "Colour"
+  "assistants.color": "Colour",
+  "persona.title": "Personalise your AI",
+  "persona.desc": "Give your AI its own name and picture. They appear in your chats, voice mode and Telegram.",
+  "persona.name": "AI name",
+  "persona.photo": "Picture",
+  "persona.addPhoto": "Add a picture",
+  "persona.changePhoto": "Change picture",
+  "persona.removePhoto": "Remove",
+  "persona.lock": "Only the name and picture change. Its behaviour, rules, quality and identity stay those of {app}: it will never claim another creator or pretend to be someone else.",
+  "persona.reset": "Back to {name}",
+  "persona.welcome": "Hi, I'm {name}. How can I help?",
+  "err.avatar_invalid": "The picture must be a PNG, JPEG or WebP image under 3 MB."
 };
 
 export type Dict = Record<keyof typeof en, string>;

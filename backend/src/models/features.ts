@@ -63,6 +63,7 @@ const assistantSchema = new Schema(
     name: { type: String, required: true, maxlength: 60 },
     description: { type: String, default: "", maxlength: 300 },
     emoji: { type: String, default: "✨", maxlength: 16 },
+    avatarUrl: { type: String, default: null, maxlength: 120 },
     color: { type: String, default: "#A1A1AA", maxlength: 16 },
     instructions: { type: String, required: true, maxlength: 20000 },
     starters: { type: [String], default: [] },
