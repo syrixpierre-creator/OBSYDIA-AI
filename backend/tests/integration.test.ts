@@ -640,6 +640,18 @@ d("stripe webhooks", () => {
 });
 
 d("health", () => {
+  it("applies a new reset interval from the admin to existing balances", async () => {
+    const { client } = await signup(app, "reset-hours@example.com");
+    const before = (await client.get("/api/tokens")).body.balance;
+    expect((new Date(before.resetAt).getTime() - Date.now()) / 3600_000).toBeGreaterThan(100);
+    const a = await admin();
+    expect((await a.put("/api/admin/plans", { free: { resetHours: 7 } })).status).toBe(200);
+    const after = (await client.get("/api/tokens")).body.balance;
+    const hours = (new Date(after.resetAt).getTime() - Date.now()) / 3600_000;
+    expect(hours).toBeGreaterThan(6.9);
+    expect(hours).toBeLessThanOrEqual(7);
+  });
+
   it("reports database connectivity", async () => {
     const r = await request(app).get("/health");
     expect(r.body).toMatchObject({ status: "ok", database: "connected" });

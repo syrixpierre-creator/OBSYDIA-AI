@@ -126,7 +126,7 @@ export const fr: Dict = {
   "auth.loginTitle": "Bon retour",
   "auth.loginSub": "Connectez-vous à votre espace OBSYDIA AI.",
   "auth.signupTitle": "Créez votre compte",
-  "auth.signupSub": "Commencez avec 25 000 jetons gratuits chaque semaine.",
+  "auth.signupSub": "Commencez avec {tokens} jetons gratuits, renouvelés {period}.",
   "auth.name": "Nom complet",
   "auth.email": "Adresse e-mail",
   "auth.password": "Mot de passe",

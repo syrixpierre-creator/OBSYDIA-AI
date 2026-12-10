@@ -124,7 +124,7 @@ export const en = {
   "auth.loginTitle": "Welcome back",
   "auth.loginSub": "Log in to your OBSYDIA AI workspace.",
   "auth.signupTitle": "Create your account",
-  "auth.signupSub": "Start with 25,000 free tokens every week.",
+  "auth.signupSub": "Start with {tokens} free tokens, renewed every {period}.",
   "auth.name": "Full name",
   "auth.email": "Email address",
   "auth.password": "Password",

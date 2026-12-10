@@ -78,6 +78,12 @@ export async function ensureBalance(userId: unknown) {
       balance = await TokenBalance.findOne({ userId }).lean<any>();
     }
   }
+  if (balance.plan === plan.id && balance.resetAt > now) {
+    const expected = addHours(new Date(balance.periodStart), plan.resetHours);
+    if (Math.abs(expected.getTime() - new Date(balance.resetAt).getTime()) > 60_000) {
+      balance = (await TokenBalance.findOneAndUpdate({ _id: balance._id, resetAt: balance.resetAt }, { $set: { resetAt: expected } }, { new: true }).lean<any>()) || (await TokenBalance.findOne({ userId }).lean<any>());
+    }
+  }
   if (balance.resetAt <= now) {
     const reset = await TokenBalance.findOneAndUpdate(
       { _id: balance._id, resetAt: { $lte: now } },

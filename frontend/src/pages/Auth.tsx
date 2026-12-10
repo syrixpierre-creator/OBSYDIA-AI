@@ -102,9 +102,19 @@ export function Login() {
   );
 }
 
+function freePeriod(hours: number, locale: string) {
+  if (hours >= 24 && hours % 24 === 0) {
+    const d = hours / 24;
+    if (locale === "fr") return d === 1 ? "chaque jour" : `tous les ${d} jours`;
+    return d === 1 ? "day" : `${d} days`;
+  }
+  return locale === "fr" ? `toutes les ${hours} h` : `${hours} h`;
+}
+
 export function Register() {
   const { t, locale, errorText } = useI18n();
-  const { user, setUser } = useSession();
+  const { user, setUser, config } = useSession();
+  const free = config?.plans.find((p) => p.id === "free");
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const ref = params.get("ref") || (() => {
@@ -140,7 +150,7 @@ export function Register() {
   return (
     <AuthLayout>
       <h1>{t("auth.signupTitle")}</h1>
-      <p className="sub">{t("auth.signupSub")}</p>
+      {free && <p className="sub">{t("auth.signupSub", { tokens: free.tokenLimit.toLocaleString(locale), period: freePeriod(free.resetHours, locale) })}</p>}
       {ref && <div className="alert info" style={{ marginBottom: 18 }}>{t("auth.referred")}</div>}
       <GoogleButton refCode={ref} />
       <form className="stack" onSubmit={submit} style={{ gap: 16 }}>
