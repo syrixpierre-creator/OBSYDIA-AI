@@ -1,0 +1,12 @@
+
+*.__SITES__ {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	header -Server
+	request_body {
+		max_size 2MB
+	}
+	reverse_proxy 127.0.0.1:__PORT__
+}

@@ -12,7 +12,7 @@ git fetch --quiet origin "$BRANCH"
 git reset --quiet --hard "origin/$BRANCH"
 NEW=$(git rev-parse --short HEAD)
 echo "  $OLD → $NEW"
-chmod +x ./*.sh
+chmod +x ./*.sh scripts/*.sh 2>/dev/null || chmod +x ./*.sh
 if [[ -n "$(grep -E '^DOMAIN=.+' .env | cut -d= -f2-)" ]]; then
   sed "s|__DOMAIN__|$(grep -E '^DOMAIN=' .env | cut -d= -f2-)|g" infrastructure/caddy/Caddyfile.domain.template >infrastructure/caddy/Caddyfile
 else
@@ -21,8 +21,15 @@ fi
 echo "▸ Rebuilding"
 docker compose build --pull app
 echo "▸ Restarting (volumes are preserved)"
-docker compose up -d --remove-orphans
-docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile </dev/null >/dev/null 2>&1 || docker compose restart caddy >/dev/null 2>&1 || true
+PROXY_MODE="$(grep -E '^PROXY_MODE=' .env | tail -1 | cut -d= -f2- | tr -d '"' || true)"
+if [[ "$PROXY_MODE" == "system" ]]; then
+  docker compose rm -sf caddy >/dev/null 2>&1 || true
+  docker compose up -d --remove-orphans app mongo
+  ./scripts/system-caddy.sh
+else
+  docker compose up -d --remove-orphans
+  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile </dev/null >/dev/null 2>&1 || docker compose restart caddy >/dev/null 2>&1 || true
+fi
 for i in $(seq 1 60); do
   if docker compose exec -T app node </dev/null -e "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
     echo "✓ Update complete — application healthy ($NEW)"
