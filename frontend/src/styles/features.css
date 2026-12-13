@@ -168,3 +168,23 @@
 .msg-ai-avatar.asst-photo, .msg .asst-mono { margin-top: 2px; }
 .persona-lock { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 10px; background: var(--surface-secondary); border: 1px solid var(--border); font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
 .persona-lock svg { flex-shrink: 0; margin-top: 2px; color: var(--success); }
+
+.pay-logos { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pay-logo { display: inline-flex; width: 40px; height: 26px; padding: 0; border-radius: 5px; background: #fff; border: 1px solid rgba(0, 0, 0, 0.12); overflow: hidden; flex: none; }
+.pay-logo svg { width: 100%; height: 100%; display: block; }
+.pay-options { display: grid; gap: 8px; }
+.pay-option { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-secondary); color: var(--text-primary); transition: border-color 0.15s, background 0.15s; }
+.pay-option:hover { border-color: var(--border-strong, var(--text-tertiary)); }
+.pay-option.active { border-color: var(--accent, var(--text-primary)); background: var(--surface); box-shadow: 0 0 0 1px var(--accent, var(--text-primary)) inset; }
+.pay-option-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pay-option-body strong { font-size: 13.5px; font-weight: 600; }
+.pay-radio { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--text-tertiary); flex: none; position: relative; }
+.pay-option.active .pay-radio { border-color: var(--accent, var(--text-primary)); }
+.pay-option.active .pay-radio::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--accent, var(--text-primary)); }
+.pay-trust { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); line-height: 1.45; }
+.pay-trust > svg { flex: none; color: var(--success); }
+.pay-trust > span:first-of-type { flex: 1 1 200px; }
+.pay-powered { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: #635bff; background: #fff; border-radius: 5px; padding: 3px 7px; font-size: 11.5px; border: 1px solid rgba(0, 0, 0, 0.12); }
+.stripe-mark { width: 13px; height: 13px; }
+.pay-accepted { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 22px; font-size: 12.5px; }
+.pay-accepted .dim { display: inline-flex; align-items: center; gap: 6px; }

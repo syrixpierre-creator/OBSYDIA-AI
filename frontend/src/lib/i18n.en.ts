@@ -284,6 +284,8 @@ export const en = {
   "pricing.feat.custom3": "Volume API limits",
   "pricing.checkoutTitle": "Upgrade to {plan}",
   "pricing.payWith": "Payment method",
+  "pricing.cardWallets": "Card, Apple Pay, Google Pay",
+  "pricing.accepted": "Secure payment",
   "pricing.promo": "Promo code",
   "pricing.apply": "Apply",
   "pricing.discount": "Discount",

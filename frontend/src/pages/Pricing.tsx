@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Check, Loader2 } from "lucide-react";
+import { Check, Loader2, Lock } from "lucide-react";
+import { CARD_BRANDS, PaymentLogo, PaymentLogos, StripeBadge } from "../components/PaymentLogos";
 import { SitePage } from "../components/Site";
 import { Modal } from "../components/Modal";
 import { api, formatNumber, money } from "../lib/api";
@@ -68,10 +69,14 @@ function Checkout({ plan, onClose }: { plan: PlanInfo; onClose: () => void }) {
         <div className="stack" style={{ gap: 18 }}>
           <div className="field">
             <span>{t("pricing.payWith")}</span>
-            <div className="seg" style={{ width: "100%" }}>
+            <div className="pay-options">
               {providers.map((p) => (
-                <button key={p} className={provider === p ? "active" : ""} style={{ flex: 1, justifyContent: "center", height: 34 }} onClick={() => setProvider(p)}>
-                  {p === "stripe" ? "Card · Stripe" : "PayPal"}
+                <button key={p} type="button" className={`pay-option ${provider === p ? "active" : ""}`} aria-pressed={provider === p} onClick={() => setProvider(p)}>
+                  <span className="pay-radio" />
+                  <span className="pay-option-body">
+                    <strong>{p === "stripe" ? t("pricing.cardWallets") : "PayPal"}</strong>
+                    {p === "stripe" ? <PaymentLogos brands={CARD_BRANDS} /> : <PaymentLogos brands={["paypal"]} />}
+                  </span>
                 </button>
               ))}
             </div>
@@ -100,7 +105,11 @@ function Checkout({ plan, onClose }: { plan: PlanInfo; onClose: () => void }) {
           </dl>
           {promo && <small className="dim">{t("pricing.then", { price: money(price, locale) })}</small>}
           {error && <div className="alert error">{error}</div>}
-          <small className="dim">{t("pricing.secure", { provider: provider === "stripe" ? "Stripe" : "PayPal" })}</small>
+          <div className="pay-trust">
+            <Lock size={14} />
+            <span>{t("pricing.secure", { provider: provider === "stripe" ? "Stripe" : "PayPal" })}</span>
+            {provider === "stripe" ? <span className="pay-powered"><StripeBadge /> Stripe</span> : <PaymentLogo brand="paypal" />}
+          </div>
         </div>
       )}
     </Modal>
@@ -159,6 +168,12 @@ export function PlanGrid({ inApp }: { inApp?: boolean }) {
           );
         })}
       </div>
+      {(config.payments.stripe || config.payments.paypal) && (
+        <div className="pay-accepted">
+          <span className="dim"><Lock size={13} /> {t("pricing.accepted")}</span>
+          <PaymentLogos brands={[...(config.payments.stripe ? CARD_BRANDS : []), ...(config.payments.paypal ? (["paypal"] as const) : [])]} />
+        </div>
+      )}
       {checkout && <Checkout plan={checkout} onClose={() => setCheckout(null)} />}
       {inApp && null}
     </>

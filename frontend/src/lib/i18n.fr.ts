@@ -286,6 +286,8 @@ export const fr: Dict = {
   "pricing.feat.custom3": "Limites API en volume",
   "pricing.checkoutTitle": "Passer à {plan}",
   "pricing.payWith": "Moyen de paiement",
+  "pricing.cardWallets": "Carte, Apple Pay, Google Pay",
+  "pricing.accepted": "Paiement sécurisé",
   "pricing.promo": "Code promo",
   "pricing.apply": "Appliquer",
   "pricing.discount": "Réduction",
