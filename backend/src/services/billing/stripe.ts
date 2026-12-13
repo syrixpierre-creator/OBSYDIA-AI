@@ -70,6 +70,110 @@ export async function createStripeCheckout(user: any, planId: "pro" | "premium",
   return { url: session.url, id: session.id };
 }
 
+const priceCache = new Map<string, string>();
+
+async function recurringPrice(planId: "pro" | "premium", priceCents: number) {
+  const key = `obsydia_${planId}_usd_${priceCents}_month`;
+  const cached = priceCache.get(key);
+  if (cached) return cached;
+  const s = stripe();
+  const found = await s.prices.list({ lookup_keys: [key], active: true, limit: 1 });
+  const id =
+    found.data[0]?.id ??
+    (
+      await s.prices.create({
+        currency: "usd",
+        unit_amount: priceCents,
+        recurring: { interval: "month" },
+        lookup_key: key,
+        transfer_lookup_key: true,
+        product_data: { name: `OBSYDIA AI ${planId === "pro" ? "Pro" : "Premium"}`, metadata: { plan: planId } }
+      })
+    ).id;
+  priceCache.set(key, id);
+  return id;
+}
+
+let domainRegistered = false;
+
+async function ensurePaymentDomain() {
+  if (domainRegistered) return;
+  domainRegistered = true;
+  let host = "";
+  try {
+    host = new URL(env().APP_URL).hostname;
+  } catch {
+    return;
+  }
+  if (!host || host === "localhost" || /^[\d.]+$/.test(host) || !env().APP_URL.startsWith("https")) return;
+  try {
+    const s = stripe();
+    const list = await s.paymentMethodDomains.list({ domain_name: host, limit: 1 });
+    const domain = list.data[0] ?? (await s.paymentMethodDomains.create({ domain_name: host, enabled: true }));
+    if (list.data[0]) await s.paymentMethodDomains.validate(domain.id).catch(() => undefined);
+  } catch (err) {
+    domainRegistered = false;
+    logger.warn({ err: (err as Error).message }, "stripe payment method domain registration failed");
+  }
+}
+
+export async function createStripeSubscriptionIntent(user: any, planId: "pro" | "premium", promoCode?: string) {
+  const plan = await getPlan(planId);
+  const priceCents = Math.round(plan.priceUsd * 100);
+  const promo = await evaluatePromo(promoCode, planId, priceCents);
+  const s = stripe();
+  void ensurePaymentDomain();
+  let customer = user.stripeCustomerId as string | null;
+  if (!customer) {
+    const c = await s.customers.create({ email: user.email, name: user.name, metadata: { userId: String(user._id) } });
+    customer = c.id;
+    await User.updateOne({ _id: user._id }, { $set: { stripeCustomerId: customer } });
+  }
+  const stale = await s.subscriptions.list({ customer, status: "incomplete", limit: 10 });
+  for (const old of stale.data) {
+    if (old.metadata?.userId === String(user._id)) await s.subscriptions.cancel(old.id).catch(() => undefined);
+  }
+  let discounts: Stripe.SubscriptionCreateParams.Discount[] | undefined;
+  if (promo && promo.discountCents > 0) {
+    const coupon = await s.coupons.create({
+      duration: "once",
+      ...(promo.promo.type === "percent" ? { percent_off: Math.min(100, promo.promo.value) } : { amount_off: promo.discountCents, currency: "usd" }),
+      max_redemptions: 1,
+      name: `OBSYDIA ${promo.promo.code}`,
+      metadata: { promoCodeId: String(promo.promo._id) }
+    });
+    discounts = [{ coupon: coupon.id }];
+  }
+  const metadata = { userId: String(user._id), plan: planId, promoCodeId: promo ? String(promo.promo._id) : "" };
+  const sub: any = await s.subscriptions.create({
+    customer,
+    items: [{ price: await recurringPrice(planId, priceCents) }],
+    discounts,
+    metadata,
+    payment_behavior: "default_incomplete",
+    payment_settings: { save_default_payment_method: "on_subscription" },
+    expand: ["latest_invoice.confirmation_secret", "latest_invoice.payment_intent"]
+  });
+  if (promo) await reservePromo(promo.promo._id, user._id, planId, "stripe", sub.id, promo.discountCents);
+  const invoice = sub.latest_invoice;
+  const clientSecret: string | null = invoice?.confirmation_secret?.client_secret ?? invoice?.payment_intent?.client_secret ?? null;
+  if (!clientSecret || sub.status === "active" || sub.status === "trialing") {
+    await syncFromSubscription(sub.id, sub.id);
+    return { subscriptionId: sub.id, clientSecret: null, active: sub.status === "active" || sub.status === "trialing", amountCents: invoice?.amount_due ?? 0 };
+  }
+  return { subscriptionId: sub.id, clientSecret, active: false, amountCents: invoice?.amount_due ?? priceCents };
+}
+
+export async function confirmStripeSubscription(user: any, subId: string) {
+  const sub: any = await stripe().subscriptions.retrieve(subId);
+  if (sub.metadata?.userId !== String(user._id)) throw new AppError(403, "forbidden");
+  if (sub.status === "active" || sub.status === "trialing") {
+    await syncFromSubscription(sub.id, sub.id);
+    return true;
+  }
+  return false;
+}
+
 function periodEnd(sub: any): Date | null {
   const ts = sub?.current_period_end ?? sub?.items?.data?.[0]?.current_period_end;
   return ts ? new Date(ts * 1000) : null;
@@ -134,7 +238,7 @@ async function processStripeEvent(event: Stripe.Event) {
     }
     case "customer.subscription.created":
     case "customer.subscription.updated":
-      await syncFromSubscription(obj.id);
+      await syncFromSubscription(obj.id, obj.metadata?.promoCodeId ? obj.id : undefined);
       break;
     case "customer.subscription.deleted":
       await updateSubscriptionStatus("stripe", obj.id, "canceled");

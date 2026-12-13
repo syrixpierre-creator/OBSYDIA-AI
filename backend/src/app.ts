@@ -123,19 +123,23 @@ export function createApp() {
   void getAds().catch(() => undefined);
   const adsRefresh = setInterval(() => void getAds(true).catch(() => undefined), 30_000);
   adsRefresh.unref();
+  const stripeOn = Boolean(e.STRIPE_SECRET_KEY && e.STRIPE_PUBLISHABLE_KEY);
+  const stripeScript = stripeOn ? ["https://js.stripe.com", "https://*.js.stripe.com"] : [];
+  const stripeFrames = stripeOn ? ["https://js.stripe.com", "https://*.js.stripe.com", "https://hooks.stripe.com", "https://pay.google.com"] : [];
+  const stripeConnect = stripeOn ? ["https://api.stripe.com", "https://*.stripe.com"] : [];
   app.use(
     helmet({
       contentSecurityPolicy: {
         useDefaults: false,
         directives: {
           defaultSrc: ["'self'"],
-          scriptSrc: ["'self'", adsSrc("")],
+          scriptSrc: ["'self'", ...stripeScript, adsSrc("")],
           styleSrc: ["'self'", "'unsafe-inline'", () => (adsActiveSync() ? "https:" : "")],
-          imgSrc: ["'self'", "data:", "blob:", () => (adsActiveSync() ? "https:" : "")],
+          imgSrc: ["'self'", "data:", "blob:", ...(stripeOn ? ["https://*.stripe.com"] : []), () => (adsActiveSync() ? "https:" : "")],
           fontSrc: ["'self'", "data:", () => (adsActiveSync() ? "https:" : "")],
-          connectSrc: ["'self'", () => (adsActiveSync() ? "https: wss:" : "")],
+          connectSrc: ["'self'", ...stripeConnect, () => (adsActiveSync() ? "https: wss:" : "")],
           mediaSrc: ["'self'", "blob:"],
-          frameSrc: ["'self'", ...(previewOrigin ? [previewOrigin] : []), () => (adsActiveSync() ? "https:" : "")],
+          frameSrc: ["'self'", ...(previewOrigin ? [previewOrigin] : []), ...stripeFrames, () => (adsActiveSync() ? "https:" : "")],
           workerSrc: ["'self'", "blob:"],
           objectSrc: ["'none'"],
           baseUri: ["'self'"],

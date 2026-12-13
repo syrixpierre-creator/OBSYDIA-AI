@@ -639,6 +639,53 @@ d("stripe webhooks", () => {
   });
 });
 
+d("stripe embedded payment", () => {
+  it("creates an incomplete subscription for the on-site form and activates it once paid", async () => {
+    const { client, user } = await signup(app, "embedded@example.com");
+    expect((await client.post("/api/billing/stripe/intent", { plan: "pro" })).status).toBe(400);
+    process.env.STRIPE_PUBLISHABLE_KEY = "pk_test_dummy";
+    resetEnvCache();
+    const { setStripeClient } = await import("../src/services/billing/stripe.js");
+    const s = new Stripe("sk_test_dummy");
+    const created: any[] = [];
+    const canceled: string[] = [];
+    let status = "incomplete";
+    (s.customers as any).create = async () => ({ id: "cus_1" });
+    (s.prices as any).list = async () => ({ data: [] });
+    (s.prices as any).create = async (p: any) => ({ id: `price_${p.lookup_key}` });
+    (s.subscriptions as any).list = async () => ({ data: created.map((c) => ({ id: c.id, metadata: c.metadata })) });
+    (s.subscriptions as any).cancel = async (id: string) => canceled.push(id);
+    (s.subscriptions as any).create = async (p: any) => {
+      const sub = { id: `sub_e${created.length + 1}`, status: "incomplete", metadata: p.metadata, params: p, latest_invoice: { amount_due: 199, confirmation_secret: { client_secret: "pi_1_secret_x" } } };
+      created.push(sub);
+      return sub;
+    };
+    (s.subscriptions as any).retrieve = async (id: string) => ({ id, status, metadata: created.find((c) => c.id === id)?.metadata, items: { data: [{ current_period_end: Math.floor(Date.now() / 1000) + 30 * 86400 }] } });
+    setStripeClient(s);
+    try {
+      const r = await client.post("/api/billing/stripe/intent", { plan: "pro" });
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ subscriptionId: "sub_e1", clientSecret: "pi_1_secret_x", active: false, amountCents: 199 });
+      expect(created[0].params).toMatchObject({ customer: "cus_1", payment_behavior: "default_incomplete", items: [{ price: "price_obsydia_pro_usd_199_month" }], metadata: { userId: user.id, plan: "pro" } });
+      expect(created[0].params.payment_settings.payment_method_types).toBeUndefined();
+      await client.post("/api/billing/stripe/intent", { plan: "pro" });
+      expect(canceled).toEqual(["sub_e1"]);
+      const other = await signup(app, "intruder@example.com");
+      expect((await other.client.post("/api/billing/confirm", { provider: "stripe", reference: "sub_e2" })).status).toBe(403);
+      expect((await client.post("/api/billing/confirm", { provider: "stripe", reference: "sub_e2" })).body.active).toBe(false);
+      expect((await client.get("/api/auth/me")).body.user.plan).toBe("free");
+      status = "active";
+      expect((await client.post("/api/billing/confirm", { provider: "stripe", reference: "sub_e2" })).body.active).toBe(true);
+      expect((await client.get("/api/auth/me")).body.user.plan).toBe("pro");
+      expect((await client.get("/api/public/config")).body.payments.stripePublishableKey).toBe("pk_test_dummy");
+    } finally {
+      setStripeClient(null);
+      delete process.env.STRIPE_PUBLISHABLE_KEY;
+      resetEnvCache();
+    }
+  });
+});
+
 d("health", () => {
   it("applies a new reset interval from the admin to existing balances", async () => {
     const { client } = await signup(app, "reset-hours@example.com");

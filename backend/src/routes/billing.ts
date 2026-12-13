@@ -6,7 +6,8 @@ import { body, parse } from "../lib/validate.js";
 import { badRequest, notFound } from "../lib/errors.js";
 import { getPlan, getPlans } from "../services/settings.js";
 import { evaluatePromo } from "../services/billing/promo.js";
-import { cancelStripeSubscription, confirmStripeSession, createStripeCheckout, resumeStripeSubscription, stripeConfigured } from "../services/billing/stripe.js";
+import { cancelStripeSubscription, confirmStripeSession, confirmStripeSubscription, createStripeCheckout, createStripeSubscriptionIntent, resumeStripeSubscription, stripeConfigured } from "../services/billing/stripe.js";
+import { env } from "../config/env.js";
 import { cancelPaypal, confirmPaypal, createPaypalSubscription, paypalConfigured } from "../services/billing/paypal.js";
 import { getBalanceView } from "../services/tokens.js";
 import { audit } from "../lib/audit.js";
@@ -71,9 +72,24 @@ billingRouter.post("/checkout", checkoutLimiter, async (req, res) => {
   res.json(result);
 });
 
+billingRouter.post("/stripe/intent", checkoutLimiter, async (req, res) => {
+  const input = body(req, z.object({ plan: z.enum(["pro", "premium"]), promoCode: z.string().trim().max(40).optional() }));
+  if (!env().STRIPE_PUBLISHABLE_KEY) throw badRequest("stripe_elements_unavailable", "Stripe publishable key is not configured");
+  const active = await Subscription.findOne({ userId: req.user._id, status: { $in: ["active", "past_due"] } }).lean<any>();
+  if (active && active.plan === input.plan) throw badRequest("already_subscribed", "You already have this plan");
+  const result = await createStripeSubscriptionIntent(req.user, input.plan, input.promoCode || undefined);
+  await audit(req, "billing.checkout_started", { meta: { plan: input.plan, provider: "stripe", embedded: true } });
+  res.json(result);
+});
+
 billingRouter.post("/confirm", async (req, res) => {
   const input = body(req, z.object({ provider: z.enum(["stripe", "paypal"]), reference: z.string().min(5).max(200) }));
-  const ok = input.provider === "stripe" ? await confirmStripeSession(req.user, input.reference) : await confirmPaypal(req.user, input.reference);
+  const ok =
+    input.provider === "stripe"
+      ? input.reference.startsWith("sub_")
+        ? await confirmStripeSubscription(req.user, input.reference)
+        : await confirmStripeSession(req.user, input.reference)
+      : await confirmPaypal(req.user, input.reference);
   res.json({ active: ok, balance: await getBalanceView(req.user._id) });
 });
 

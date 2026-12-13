@@ -324,6 +324,10 @@ All of these work out of the box except the four that need an external service:
 | Telegram bot | `TELEGRAM_BOT_TOKEN` from @BotFather (`APP_URL` must be HTTPS) | `sudo ./update.sh`; the webhook and commands are registered automatically |
 | Push notifications | nothing: VAPID keys are generated and stored on first start (or set `VAPID_*`) | On iOS, push works only from the installed app (iOS 16.4+) |
 
+### Card payments on the site
+
+With `STRIPE_PUBLISHABLE_KEY` set (next to `STRIPE_SECRET_KEY`), the payment form opens inside OBSYDIA instead of redirecting to a Stripe page. It shows every payment method enabled in the Stripe dashboard that supports monthly USD subscriptions (cards, Apple Pay, Google Pay, Link…), as tabs the customer picks from. The site's domain is registered for Apple Pay and Google Pay automatically on the first payment. Without the publishable key, the hosted Stripe Checkout page is used as before.
+
 ### Sharing the server with other websites
 
 If the server already runs Caddy (installed with apt, as a system service) for other websites, do not let the bundled Caddy take ports 80/443. Set `PROXY_MODE=system` in `.env` and run `sudo ./update.sh`: the bundled Caddy container is removed, the app listens on `127.0.0.1:APP_HOST_PORT` (8787 by default), and `/etc/caddy/obsydia.caddy` is written and imported into `/etc/caddy/Caddyfile`. With `SITES_BASE_DOMAIN` set, an `on_demand_tls` option is added to the global block. The existing sites are left as they are; the Caddyfile is backed up first, checked with `caddy validate` and restored automatically if the check fails.

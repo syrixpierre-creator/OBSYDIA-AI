@@ -36,7 +36,7 @@ export function Billing() {
   useEffect(() => {
     if (params.get("checkout") !== "success") return;
     const provider = params.get("provider") as "stripe" | "paypal";
-    const reference = provider === "stripe" ? params.get("session_id") : params.get("subscription_id");
+    const reference = provider === "stripe" ? params.get("session_id") || params.get("subscription_id") : params.get("subscription_id");
     setNotice({ kind: "info", text: t("billing.pending") });
     void (async () => {
       for (let i = 0; i < 6; i++) {

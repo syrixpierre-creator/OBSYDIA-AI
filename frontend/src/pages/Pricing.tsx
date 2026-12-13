@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { Stripe, StripeElements } from "@stripe/stripe-js";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Check, Loader2, Lock } from "lucide-react";
+import { ArrowLeft, Check, Loader2, Lock } from "lucide-react";
 import { CARD_BRANDS, PaymentLogo, PaymentLogos, StripeBadge } from "../components/PaymentLogos";
 import { SitePage } from "../components/Site";
 import { Modal } from "../components/Modal";
@@ -19,16 +20,128 @@ function period(hours: number, t: (k: TKey, v?: any) => string) {
   return hours % 24 === 0 && hours >= 48 ? t("pricing.days", { n: hours / 24 }) : t("pricing.hours", { n: hours });
 }
 
+let stripePromise: Promise<Stripe | null> | null = null;
+
+function loadStripeOnce(key: string) {
+  stripePromise ??= import("@stripe/stripe-js").then((m) => m.loadStripe(key));
+  return stripePromise;
+}
+
+function cssVar(name: string, fallback: string) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+
+function StripeForm({ clientSecret, subscriptionId, amountCents, publishableKey, onBack, onDone }: { clientSecret: string; subscriptionId: string; amountCents: number; publishableKey: string; onBack: () => void; onDone: () => void }) {
+  const { t, locale } = useI18n();
+  const mount = useRef<HTMLDivElement>(null);
+  const stripeRef = useRef<Stripe | null>(null);
+  const elementsRef = useRef<StripeElements | null>(null);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    let element: { destroy: () => void } | null = null;
+    void (async () => {
+      const stripe = await loadStripeOnce(publishableKey).catch(() => null);
+      if (!alive) return;
+      if (!stripe || !mount.current) {
+        setError(t("pricing.stripeLoadFailed"));
+        return;
+      }
+      const elements = stripe.elements({
+        clientSecret,
+        locale: locale === "fr" ? "fr" : "en",
+        appearance: {
+          theme: "night",
+          variables: {
+            colorPrimary: cssVar("--primary", "#FAFAFA"),
+            colorBackground: cssVar("--surface-secondary", "#18181B"),
+            colorText: cssVar("--text-primary", "#FAFAFA"),
+            colorTextSecondary: cssVar("--text-secondary", "#A1A1AA"),
+            colorDanger: cssVar("--error", "#EF4444"),
+            fontFamily: "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+            borderRadius: "10px",
+            spacingUnit: "4px"
+          },
+          rules: {
+            ".Input": { border: `1px solid ${cssVar("--border", "#27272A")}`, boxShadow: "none" },
+            ".Tab": { border: `1px solid ${cssVar("--border", "#27272A")}`, boxShadow: "none" },
+            ".Tab--selected": { borderColor: cssVar("--primary", "#FAFAFA") }
+          }
+        }
+      });
+      const payment = elements.create("payment", { layout: { type: "tabs", defaultCollapsed: false }, wallets: { applePay: "auto", googlePay: "auto" } });
+      payment.on("ready", () => alive && setReady(true));
+      payment.mount(mount.current);
+      element = payment;
+      stripeRef.current = stripe;
+      elementsRef.current = elements;
+    })();
+    return () => {
+      alive = false;
+      element?.destroy();
+    };
+  }, [clientSecret, publishableKey]);
+  const pay = async () => {
+    const stripe = stripeRef.current;
+    const elements = elementsRef.current;
+    if (!stripe || !elements) return;
+    setBusy(true);
+    setError("");
+    const submitted = await elements.submit();
+    if (submitted.error) {
+      setError(submitted.error.message || t("pricing.paymentFailed"));
+      setBusy(false);
+      return;
+    }
+    const returnUrl = `${window.location.origin}/app/billing?checkout=success&provider=stripe&subscription_id=${encodeURIComponent(subscriptionId)}`;
+    const result = await stripe.confirmPayment({ elements, clientSecret, confirmParams: { return_url: returnUrl }, redirect: "if_required" });
+    if (result.error) {
+      setError(result.error.message || t("pricing.paymentFailed"));
+      setBusy(false);
+      return;
+    }
+    onDone();
+  };
+  return (
+    <div className="stack" style={{ gap: 16 }}>
+      <button type="button" className="btn ghost sm pay-back" onClick={onBack} disabled={busy}>
+        <ArrowLeft size={14} /> {t("pricing.changeMethod")}
+      </button>
+      <div ref={mount} className="pay-element" />
+      {!ready && !error && (
+        <div className="pay-element-loading">
+          <Loader2 size={16} className="spin" /> {t("pricing.loadingPayment")}
+        </div>
+      )}
+      {error && <div className="alert error">{error}</div>}
+      <button className="btn primary block" onClick={pay} disabled={!ready || busy}>
+        {busy ? <Loader2 size={15} className="spin" /> : <Lock size={14} />} {t("pricing.payNow", { amount: money(amountCents, locale) })}
+      </button>
+      <div className="pay-trust">
+        <Lock size={14} />
+        <span>{t("pricing.secure", { provider: "Stripe" })}</span>
+        <span className="pay-powered"><StripeBadge /> Stripe</span>
+      </div>
+    </div>
+  );
+}
+
 function Checkout({ plan, onClose }: { plan: PlanInfo; onClose: () => void }) {
   const { t, locale, errorText } = useI18n();
   const { config } = useSession();
+  const navigate = useNavigate();
   const providers = (["stripe", "paypal"] as const).filter((p) => config?.payments[p]);
   const [provider, setProvider] = useState<"stripe" | "paypal">(providers[0] || "stripe");
   const [code, setCode] = useState("");
   const [promo, setPromo] = useState<{ code: string; discountCents: number; finalCents: number } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [intent, setIntent] = useState<{ clientSecret: string; subscriptionId: string; amountCents: number } | null>(null);
   const price = Math.round(plan.priceUsd * 100);
+  const publishableKey = config?.payments.stripePublishableKey || "";
   const apply = async () => {
     setError("");
     try {
@@ -38,10 +151,21 @@ function Checkout({ plan, onClose }: { plan: PlanInfo; onClose: () => void }) {
       setError(errorText(e));
     }
   };
+  const done = (subscriptionId: string) => {
+    onClose();
+    navigate(`/app/billing?checkout=success&provider=stripe&subscription_id=${encodeURIComponent(subscriptionId)}`);
+  };
   const go = async () => {
     setBusy(true);
     setError("");
     try {
+      if (provider === "stripe" && publishableKey) {
+        const r = await api.post("/api/billing/stripe/intent", { plan: plan.id, promoCode: promo?.code });
+        if (r.active || !r.clientSecret) return done(r.subscriptionId);
+        setIntent({ clientSecret: r.clientSecret, subscriptionId: r.subscriptionId, amountCents: r.amountCents });
+        setBusy(false);
+        return;
+      }
       const r = await api.post("/api/billing/checkout", { plan: plan.id, provider, promoCode: promo?.code });
       if (r.url) window.location.href = r.url;
     } catch (e) {
@@ -56,7 +180,7 @@ function Checkout({ plan, onClose }: { plan: PlanInfo; onClose: () => void }) {
       onClose={onClose}
       title={t("pricing.checkoutTitle", { plan: name })}
       footer={
-        providers.length ? (
+        providers.length && !intent ? (
           <button className="btn primary block" onClick={go} disabled={busy}>
             {busy && <Loader2 size={15} className="spin" />} {t("pricing.checkout")}
           </button>
@@ -65,6 +189,8 @@ function Checkout({ plan, onClose }: { plan: PlanInfo; onClose: () => void }) {
     >
       {!providers.length ? (
         <div className="alert info">{t("pricing.noProviders")} <a className="link" href={`mailto:${config?.app.email}`}>{config?.app.email}</a></div>
+      ) : intent ? (
+        <StripeForm clientSecret={intent.clientSecret} subscriptionId={intent.subscriptionId} amountCents={intent.amountCents} publishableKey={publishableKey} onBack={() => setIntent(null)} onDone={() => done(intent.subscriptionId)} />
       ) : (
         <div className="stack" style={{ gap: 18 }}>
           <div className="field">
