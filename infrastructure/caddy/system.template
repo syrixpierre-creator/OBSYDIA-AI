@@ -1,0 +1,14 @@
+__DOMAIN__ {
+	encode zstd gzip
+	header -Server
+	request_body {
+		max_size 60MB
+	}
+	reverse_proxy 127.0.0.1:__PORT__ {
+		flush_interval -1
+		transport http {
+			read_timeout 10m
+			write_timeout 10m
+		}
+	}
+}
