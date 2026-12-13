@@ -22,6 +22,16 @@ echo "▸ Rebuilding"
 docker compose build --pull app
 echo "▸ Restarting (volumes are preserved)"
 PROXY_MODE="$(grep -E '^PROXY_MODE=' .env | tail -1 | cut -d= -f2- | tr -d '"' || true)"
+if [[ "$PROXY_MODE" != "system" && "$PROXY_MODE" != "none" ]]; then
+  OURS="$(docker compose ps -q caddy 2>/dev/null || true)"
+  OTHERS="$(docker ps --no-trunc --filter publish=80 --filter publish=443 -q 2>/dev/null | grep -v "^${OURS:-none}" || true)"
+  HOSTPROC="$(ss -ltnpH 2>/dev/null | grep -E ':(80|443)\s' | grep -v -E 'docker-proxy|containerd' || true)"
+  if [[ -n "$OTHERS" || -n "$HOSTPROC" ]]; then
+    echo "! Ports 80/443 are already used by another proxy on this server; leaving it in place (PROXY_MODE=none)."
+    PROXY_MODE=none
+    grep -q '^PROXY_MODE=' .env || echo "PROXY_MODE=none" >>.env
+  fi
+fi
 if [[ "$PROXY_MODE" == "system" ]]; then
   docker compose rm -sf caddy >/dev/null 2>&1 || true
   docker compose up -d --remove-orphans app mongo
