@@ -46,7 +46,7 @@ export interface PublicConfig {
   app: { name: string; creator: string; email: string; url: string };
   ai: { displayName: string; provider?: string; welcomeMessage: string; welcomeMessageFr: string; welcomeSubtitle: { en: string; fr: string }; suggestions: { en: string[]; fr: string[] }; model: string; models: string[]; capabilities: { vision: boolean; audio: boolean; tools: boolean } };
   auth: { google: boolean; emailDelivery: boolean };
-  payments: { stripe: boolean; paypal: boolean; stripePublishableKey: string | null };
+  payments: { stripe: boolean; paypal: boolean; stripePublishableKey: string | null; brl?: { methods: ("pix" | "boleto")[]; days: number } | null };
   voice: { transcription: boolean };
   referral: { required: number; rewardTokens: number };
   plans: PlanInfo[];

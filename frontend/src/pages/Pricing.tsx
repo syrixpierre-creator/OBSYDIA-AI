@@ -32,7 +32,9 @@ function cssVar(name: string, fallback: string) {
   return v || fallback;
 }
 
-function StripeForm({ clientSecret, subscriptionId, amountCents, publishableKey, onBack, onDone }: { clientSecret: string; subscriptionId: string; amountCents: number; publishableKey: string; onBack: () => void; onDone: () => void }) {
+const brl = (cents: number, locale: string) => new Intl.NumberFormat(locale === "fr" ? "fr-FR" : "pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
+
+function StripeForm({ clientSecret, reference, amountLabel, publishableKey, onBack, onDone }: { clientSecret: string; reference: string; amountLabel: string; publishableKey: string; onBack: () => void; onDone: (status: string) => void }) {
   const { t, locale } = useI18n();
   const mount = useRef<HTMLDivElement>(null);
   const stripeRef = useRef<Stripe | null>(null);
@@ -96,14 +98,14 @@ function StripeForm({ clientSecret, subscriptionId, amountCents, publishableKey,
       setBusy(false);
       return;
     }
-    const returnUrl = `${window.location.origin}/app/billing?checkout=success&provider=stripe&subscription_id=${encodeURIComponent(subscriptionId)}`;
+    const returnUrl = `${window.location.origin}/app/billing?checkout=success&provider=stripe&subscription_id=${encodeURIComponent(reference)}`;
     const result = await stripe.confirmPayment({ elements, clientSecret, confirmParams: { return_url: returnUrl }, redirect: "if_required" });
     if (result.error) {
       setError(result.error.message || t("pricing.paymentFailed"));
       setBusy(false);
       return;
     }
-    onDone();
+    onDone(result.paymentIntent?.status || "succeeded");
   };
   return (
     <div className="stack" style={{ gap: 16 }}>
@@ -118,7 +120,7 @@ function StripeForm({ clientSecret, subscriptionId, amountCents, publishableKey,
       )}
       {error && <div className="alert error">{error}</div>}
       <button className="btn primary block" onClick={pay} disabled={!ready || busy}>
-        {busy ? <Loader2 size={15} className="spin" /> : <Lock size={14} />} {t("pricing.payNow", { amount: money(amountCents, locale) })}
+        {busy ? <Loader2 size={15} className="spin" /> : <Lock size={14} />} {t("pricing.payNow", { amount: amountLabel })}
       </button>
       <div className="pay-trust">
         <Lock size={14} />
@@ -133,13 +135,15 @@ function Checkout({ plan, onClose }: { plan: PlanInfo; onClose: () => void }) {
   const { t, locale, errorText } = useI18n();
   const { config } = useSession();
   const navigate = useNavigate();
-  const providers = (["stripe", "paypal"] as const).filter((p) => config?.payments[p]);
-  const [provider, setProvider] = useState<"stripe" | "paypal">(providers[0] || "stripe");
+  const providers = (["stripe", "paypal", "brl"] as const).filter((p) => (p === "brl" ? Boolean(config?.payments.brl) : config?.payments[p]));
+  const [provider, setProvider] = useState<"stripe" | "paypal" | "brl">(providers[0] || "stripe");
+  const [quote, setQuote] = useState<{ brlCents: number; rate: number; days: number } | null>(null);
+  const [quoteError, setQuoteError] = useState("");
   const [code, setCode] = useState("");
   const [promo, setPromo] = useState<{ code: string; discountCents: number; finalCents: number } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [intent, setIntent] = useState<{ clientSecret: string; subscriptionId: string; amountCents: number } | null>(null);
+  const [intent, setIntent] = useState<{ clientSecret: string; reference: string; amountLabel: string } | null>(null);
   const price = Math.round(plan.priceUsd * 100);
   const publishableKey = config?.payments.stripePublishableKey || "";
   const apply = async () => {
@@ -151,18 +155,40 @@ function Checkout({ plan, onClose }: { plan: PlanInfo; onClose: () => void }) {
       setError(errorText(e));
     }
   };
-  const done = (subscriptionId: string) => {
+  useEffect(() => {
+    if (provider !== "brl") return;
+    let alive = true;
+    setQuoteError("");
+    api
+      .post("/api/billing/brl/quote", { plan: plan.id, promoCode: promo?.code })
+      .then((q) => alive && setQuote(q))
+      .catch((e) => {
+        if (!alive) return;
+        setQuote(null);
+        setQuoteError(errorText(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [provider, promo?.code, plan.id]);
+  const done = (reference: string, status = "succeeded") => {
     onClose();
-    navigate(`/app/billing?checkout=success&provider=stripe&subscription_id=${encodeURIComponent(subscriptionId)}`);
+    navigate(`/app/billing?checkout=success&provider=stripe&subscription_id=${encodeURIComponent(reference)}${status !== "succeeded" && status !== "active" ? "&pending=1" : ""}`);
   };
   const go = async () => {
     setBusy(true);
     setError("");
     try {
+      if (provider === "brl") {
+        const r = await api.post("/api/billing/brl/intent", { plan: plan.id, promoCode: promo?.code });
+        setIntent({ clientSecret: r.clientSecret, reference: r.paymentIntentId, amountLabel: brl(r.amountBrlCents, locale) });
+        setBusy(false);
+        return;
+      }
       if (provider === "stripe" && publishableKey) {
         const r = await api.post("/api/billing/stripe/intent", { plan: plan.id, promoCode: promo?.code });
         if (r.active || !r.clientSecret) return done(r.subscriptionId);
-        setIntent({ clientSecret: r.clientSecret, subscriptionId: r.subscriptionId, amountCents: r.amountCents });
+        setIntent({ clientSecret: r.clientSecret, reference: r.subscriptionId, amountLabel: money(r.amountCents, locale) });
         setBusy(false);
         return;
       }
@@ -181,7 +207,7 @@ function Checkout({ plan, onClose }: { plan: PlanInfo; onClose: () => void }) {
       title={t("pricing.checkoutTitle", { plan: name })}
       footer={
         providers.length && !intent ? (
-          <button className="btn primary block" onClick={go} disabled={busy}>
+          <button className="btn primary block" onClick={go} disabled={busy || (provider === "brl" && !quote)}>
             {busy && <Loader2 size={15} className="spin" />} {t("pricing.checkout")}
           </button>
         ) : undefined
@@ -190,7 +216,7 @@ function Checkout({ plan, onClose }: { plan: PlanInfo; onClose: () => void }) {
       {!providers.length ? (
         <div className="alert info">{t("pricing.noProviders")} <a className="link" href={`mailto:${config?.app.email}`}>{config?.app.email}</a></div>
       ) : intent ? (
-        <StripeForm clientSecret={intent.clientSecret} subscriptionId={intent.subscriptionId} amountCents={intent.amountCents} publishableKey={publishableKey} onBack={() => setIntent(null)} onDone={() => done(intent.subscriptionId)} />
+        <StripeForm clientSecret={intent.clientSecret} reference={intent.reference} amountLabel={intent.amountLabel} publishableKey={publishableKey} onBack={() => setIntent(null)} onDone={(status) => done(intent.reference, status)} />
       ) : (
         <div className="stack" style={{ gap: 18 }}>
           <div className="field">
@@ -200,8 +226,9 @@ function Checkout({ plan, onClose }: { plan: PlanInfo; onClose: () => void }) {
                 <button key={p} type="button" className={`pay-option ${provider === p ? "active" : ""}`} aria-pressed={provider === p} onClick={() => setProvider(p)}>
                   <span className="pay-radio" />
                   <span className="pay-option-body">
-                    <strong>{p === "stripe" ? t("pricing.cardWallets") : "PayPal"}</strong>
-                    {p === "stripe" ? <PaymentLogos brands={CARD_BRANDS} /> : <PaymentLogos brands={["paypal"]} />}
+                    <strong>{p === "stripe" ? t("pricing.cardWallets") : p === "brl" ? (config?.payments.brl?.methods || []).map((m) => (m === "pix" ? "Pix" : "Boleto")).join(" · ") : "PayPal"}</strong>
+                    {p === "stripe" ? <PaymentLogos brands={CARD_BRANDS} /> : p === "brl" ? <PaymentLogos brands={config?.payments.brl?.methods || []} /> : <PaymentLogos brands={["paypal"]} />}
+                    {p === "brl" && <small className="dim">{t("pricing.brlNote", { days: config?.payments.brl?.days ?? 30 })}</small>}
                   </span>
                 </button>
               ))}
@@ -229,12 +256,28 @@ function Checkout({ plan, onClose }: { plan: PlanInfo; onClose: () => void }) {
             <dt style={{ color: "var(--text-primary)", fontWeight: 600 }}>{t("pricing.total")}</dt>
             <dd style={{ textAlign: "right", fontWeight: 650 }}>{money(promo ? promo.finalCents : price, locale)}</dd>
           </dl>
-          {promo && <small className="dim">{t("pricing.then", { price: money(price, locale) })}</small>}
+          {provider === "brl" ? (
+            quote ? (
+              <div className="pay-brl">
+                <div className="pay-brl-row">
+                  <span>{t("pricing.brlTotal")}</span>
+                  <strong>{brl(quote.brlCents, locale)}</strong>
+                </div>
+                <small className="dim">{t("pricing.brlRate", { rate: quote.rate.toLocaleString(locale === "fr" ? "fr-FR" : "en-US", { maximumFractionDigits: 4 }), days: quote.days })}</small>
+              </div>
+            ) : quoteError ? (
+              <div className="alert error">{quoteError}</div>
+            ) : (
+              <div className="pay-element-loading"><Loader2 size={14} className="spin" /> {t("pricing.brlLoading")}</div>
+            )
+          ) : (
+            promo && <small className="dim">{t("pricing.then", { price: money(price, locale) })}</small>
+          )}
           {error && <div className="alert error">{error}</div>}
           <div className="pay-trust">
             <Lock size={14} />
-            <span>{t("pricing.secure", { provider: provider === "stripe" ? "Stripe" : "PayPal" })}</span>
-            {provider === "stripe" ? <span className="pay-powered"><StripeBadge /> Stripe</span> : <PaymentLogo brand="paypal" />}
+            <span>{t("pricing.secure", { provider: provider === "paypal" ? "PayPal" : "Stripe" })}</span>
+            {provider !== "paypal" ? <span className="pay-powered"><StripeBadge /> Stripe</span> : <PaymentLogo brand="paypal" />}
           </div>
         </div>
       )}
@@ -297,7 +340,7 @@ export function PlanGrid({ inApp }: { inApp?: boolean }) {
       {(config.payments.stripe || config.payments.paypal) && (
         <div className="pay-accepted">
           <span className="dim"><Lock size={13} /> {t("pricing.accepted")}</span>
-          <PaymentLogos brands={[...(config.payments.stripe ? CARD_BRANDS : []), ...(config.payments.paypal ? (["paypal"] as const) : [])]} />
+          <PaymentLogos brands={[...(config.payments.stripe ? CARD_BRANDS : []), ...(config.payments.paypal ? (["paypal"] as const) : []), ...(config.payments.brl?.methods || [])]} />
         </div>
       )}
       {checkout && <Checkout plan={checkout} onClose={() => setCheckout(null)} />}

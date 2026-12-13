@@ -37,7 +37,7 @@ export function Billing() {
     if (params.get("checkout") !== "success") return;
     const provider = params.get("provider") as "stripe" | "paypal";
     const reference = provider === "stripe" ? params.get("session_id") || params.get("subscription_id") : params.get("subscription_id");
-    setNotice({ kind: "info", text: t("billing.pending") });
+    setNotice({ kind: "info", text: params.get("pending") ? t("billing.pendingBrl") : t("billing.pending") });
     void (async () => {
       for (let i = 0; i < 6; i++) {
         try {

@@ -191,6 +191,11 @@ const schema = z.object({
   TELEGRAM_STARS_PRO: int(250),
   TELEGRAM_STARS_PREMIUM: int(628),
   TELEGRAM_PLAN_DAYS: int(30),
+  STRIPE_BRL_ENABLED: z.string().optional().transform((v) => v === undefined || v === "" ? true : ["true", "1", "yes"].includes(v.toLowerCase())),
+  STRIPE_BRL_METHODS: z.string().optional().default("pix,boleto"),
+  STRIPE_BRL_DAYS: int(30),
+  BRL_RATE_MARGIN_PERCENT: z.coerce.number().min(0).max(50).default(0),
+  BRL_RATE_FALLBACK: z.coerce.number().min(0).max(100).default(0),
 
   VAPID_PUBLIC_KEY: z.string().optional().default(""),
   VAPID_PRIVATE_KEY: z.string().optional().default(""),

@@ -6,7 +6,7 @@ import { body, parse } from "../lib/validate.js";
 import { badRequest, notFound } from "../lib/errors.js";
 import { getPlan, getPlans } from "../services/settings.js";
 import { evaluatePromo } from "../services/billing/promo.js";
-import { cancelStripeSubscription, confirmStripeSession, confirmStripeSubscription, createStripeCheckout, createStripeSubscriptionIntent, resumeStripeSubscription, stripeConfigured } from "../services/billing/stripe.js";
+import { brlQuote, cancelStripeSubscription, confirmBrlPayment, confirmStripeSession, confirmStripeSubscription, createBrlPayment, createStripeCheckout, createStripeSubscriptionIntent, resumeStripeSubscription, stripeConfigured } from "../services/billing/stripe.js";
 import { env } from "../config/env.js";
 import { cancelPaypal, confirmPaypal, createPaypalSubscription, paypalConfigured } from "../services/billing/paypal.js";
 import { getBalanceView } from "../services/tokens.js";
@@ -82,8 +82,26 @@ billingRouter.post("/stripe/intent", checkoutLimiter, async (req, res) => {
   res.json(result);
 });
 
+billingRouter.post("/brl/quote", async (req, res) => {
+  const input = body(req, z.object({ plan: z.enum(["pro", "premium"]), promoCode: z.string().trim().max(40).optional() }));
+  const q = await brlQuote(input.plan, input.promoCode || undefined);
+  res.json({ plan: q.plan, usdCents: q.usdCents, brlCents: q.brlCents, rate: q.rate, source: q.source, at: q.at, days: q.days, methods: q.methods });
+});
+
+billingRouter.post("/brl/intent", checkoutLimiter, async (req, res) => {
+  const input = body(req, z.object({ plan: z.enum(["pro", "premium"]), promoCode: z.string().trim().max(40).optional() }));
+  const result = await createBrlPayment(req.user, input.plan, input.promoCode || undefined);
+  await audit(req, "billing.checkout_started", { meta: { plan: input.plan, provider: "stripe", currency: "brl" } });
+  res.json(result);
+});
+
 billingRouter.post("/confirm", async (req, res) => {
   const input = body(req, z.object({ provider: z.enum(["stripe", "paypal"]), reference: z.string().min(5).max(200) }));
+  if (input.provider === "stripe" && input.reference.startsWith("pi_")) {
+    const r = await confirmBrlPayment(req.user, input.reference);
+    res.json({ active: r.active, status: r.status, balance: await getBalanceView(req.user._id) });
+    return;
+  }
   const ok =
     input.provider === "stripe"
       ? input.reference.startsWith("sub_")
@@ -96,7 +114,7 @@ billingRouter.post("/confirm", async (req, res) => {
 billingRouter.post("/subscriptions/:id/cancel", async (req, res) => {
   const sub = await Subscription.findOne({ _id: String(req.params.id), userId: req.user._id }).lean<any>();
   if (!sub) throw notFound("subscription_not_found");
-  if (sub.provider === "telegram") {
+  if (sub.provider === "telegram" || String(sub.providerSubscriptionId).startsWith("brl:")) {
     res.json({ ok: true });
     return;
   }
@@ -108,7 +126,7 @@ billingRouter.post("/subscriptions/:id/cancel", async (req, res) => {
 
 billingRouter.post("/subscriptions/:id/resume", async (req, res) => {
   const sub = await Subscription.findOne({ _id: String(req.params.id), userId: req.user._id, provider: "stripe" }).lean<any>();
-  if (!sub) throw notFound("subscription_not_found");
+  if (!sub || String(sub.providerSubscriptionId).startsWith("brl:")) throw notFound("subscription_not_found");
   await resumeStripeSubscription(sub.providerSubscriptionId);
   res.json({ ok: true });
 });

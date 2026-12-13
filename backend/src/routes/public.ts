@@ -5,7 +5,7 @@ import { notFound } from "../lib/errors.js";
 import { parse } from "../lib/validate.js";
 import { env } from "../config/env.js";
 import { getAiSettings, getPlans } from "../services/settings.js";
-import { stripeConfigured } from "../services/billing/stripe.js";
+import { brlAvailable, brlMethods, stripeConfigured } from "../services/billing/stripe.js";
 import { paypalConfigured } from "../services/billing/paypal.js";
 import { transcriptionAvailable } from "../services/transcription.js";
 import { mailConfigured } from "../lib/mailer.js";
@@ -36,7 +36,7 @@ publicRouter.get("/config", async (_req, res) => {
       capabilities: ai.capabilities
     },
     auth: { google: Boolean(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET), emailDelivery: mailConfigured() || e.NODE_ENV !== "production" },
-    payments: { stripe: stripeConfigured(), paypal: paypalConfigured(), stripePublishableKey: e.STRIPE_PUBLISHABLE_KEY || null },
+    payments: { stripe: stripeConfigured(), paypal: paypalConfigured(), stripePublishableKey: e.STRIPE_PUBLISHABLE_KEY || null, brl: brlAvailable() ? { methods: brlMethods(), days: e.STRIPE_BRL_DAYS } : null },
     voice: { transcription: await transcriptionAvailable() },
     referral: { required: e.REFERRAL_REQUIRED, rewardTokens: e.REFERRAL_REWARD_TOKENS },
     plans: Object.values(plans).map((p) => ({

@@ -2,7 +2,7 @@ import { env } from "../config/env.js";
 import { logger } from "../lib/logger.js";
 import { normalizeEmail } from "../lib/validate.js";
 import { Conversation, Message, Payment, Subscription, TelegramLink, User } from "../models/index.js";
-import { activateSubscription, recordPayment } from "./billing/subscriptions.js";
+import { activateSubscription, recordPayment, grantPrepaidPlan } from "./billing/subscriptions.js";
 import { getPlan } from "./settings.js";
 import { applyPlanToBalance, ensureBalance } from "./tokens.js";
 import { uniqueReferralCode } from "./users.js";
@@ -105,14 +105,7 @@ export async function applyStarsPayment(payment: { currency?: string; total_amou
   const user = await User.findById(p.userId);
   if (!user) return null;
   const subId = `tg:${String(user._id)}`;
-  const current = await Subscription.findOne({ provider: "telegram", providerSubscriptionId: subId }).lean<any>();
-  const now = Date.now();
-  const days = env().TELEGRAM_PLAN_DAYS * 86400_000;
-  const extend = current && current.status === "active" && current.plan === p.plan && current.currentPeriodEnd && new Date(current.currentPeriodEnd).getTime() > now;
-  const end = new Date((extend ? new Date(current.currentPeriodEnd).getTime() : now) + days);
-  await activateSubscription({ userId: user._id, plan: p.plan, provider: "telegram", providerSubscriptionId: subId, currentPeriodEnd: end });
-  await Subscription.updateOne({ provider: "telegram", providerSubscriptionId: subId }, { $set: { cancelAtPeriodEnd: true } });
-  await User.updateOne({ _id: user._id, plan: p.plan }, { $set: { planExpiresAt: end } });
+  const { end, extended: extend } = await grantPrepaidPlan({ userId: user._id, plan: p.plan, provider: "telegram", providerSubscriptionId: subId, days: env().TELEGRAM_PLAN_DAYS });
   await recordPayment({
     userId: user._id,
     provider: "telegram",

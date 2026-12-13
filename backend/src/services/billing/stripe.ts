@@ -1,10 +1,11 @@
 import Stripe from "stripe";
 import { env } from "../../config/env.js";
 import { AppError, unavailable } from "../../lib/errors.js";
-import { User, Subscription, WebhookEvent } from "../../models/index.js";
+import { Payment, User, Subscription, WebhookEvent } from "../../models/index.js";
 import { getPlan } from "../settings.js";
 import { evaluatePromo, redeemPromo, reservePromo } from "./promo.js";
-import { activateSubscription, recordPayment, updateSubscriptionStatus } from "./subscriptions.js";
+import { activateSubscription, grantPrepaidPlan, recordPayment, updateSubscriptionStatus } from "./subscriptions.js";
+import { brlAmount } from "./fx.js";
 import { logger } from "../../lib/logger.js";
 
 let client: Stripe | null = null;
@@ -174,6 +175,96 @@ export async function confirmStripeSubscription(user: any, subId: string) {
   return false;
 }
 
+export function brlMethods() {
+  return env()
+    .STRIPE_BRL_METHODS.split(",")
+    .map((m) => m.trim().toLowerCase())
+    .filter((m): m is "pix" | "boleto" => m === "pix" || m === "boleto");
+}
+
+export function brlAvailable() {
+  const e = env();
+  return Boolean(stripeConfigured() && e.STRIPE_PUBLISHABLE_KEY && e.STRIPE_BRL_ENABLED && brlMethods().length);
+}
+
+export async function brlQuote(planId: "pro" | "premium", promoCode?: string) {
+  if (!brlAvailable()) throw unavailable("brl_unavailable", "Pix and Boleto are not available");
+  const plan = await getPlan(planId);
+  const priceCents = Math.round(plan.priceUsd * 100);
+  const promo = await evaluatePromo(promoCode, planId, priceCents);
+  const usdCents = promo ? promo.finalCents : priceCents;
+  const fx = await brlAmount(usdCents);
+  return { plan: planId, usdCents, ...fx, days: env().STRIPE_BRL_DAYS, methods: brlMethods(), promo };
+}
+
+export async function createBrlPayment(user: any, planId: "pro" | "premium", promoCode?: string) {
+  const quote = await brlQuote(planId, promoCode);
+  if (quote.brlCents < 50) throw new AppError(400, "amount_too_small", "The amount is too small for Pix or Boleto");
+  const methods = quote.brlCents < 500 ? quote.methods.filter((m) => m !== "boleto") : quote.methods;
+  if (!methods.length) throw new AppError(400, "amount_too_small", "The amount is too small for Boleto");
+  const s = stripe();
+  let customer = user.stripeCustomerId as string | null;
+  if (!customer) {
+    const c = await s.customers.create({ email: user.email, name: user.name, metadata: { userId: String(user._id) } });
+    customer = c.id;
+    await User.updateOne({ _id: user._id }, { $set: { stripeCustomerId: customer } });
+  }
+  const pi = await s.paymentIntents.create({
+    amount: quote.brlCents,
+    currency: "brl",
+    customer,
+    payment_method_types: methods,
+    payment_method_options: { ...(methods.includes("boleto") ? { boleto: { expires_after_days: 3 } } : {}), ...(methods.includes("pix") ? { pix: { expires_after_seconds: 3600 } } : {}) },
+    description: `OBSYDIA AI ${planId === "pro" ? "Pro" : "Premium"} · ${quote.days} days`,
+    metadata: { kind: "brl_pass", userId: String(user._id), plan: planId, usdCents: String(quote.usdCents), rate: String(quote.rate), days: String(quote.days), promoCodeId: quote.promo ? String(quote.promo.promo._id) : "" }
+  });
+  if (quote.promo) await reservePromo(quote.promo.promo._id, user._id, planId, "stripe", pi.id, quote.promo.discountCents);
+  return { paymentIntentId: pi.id, clientSecret: pi.client_secret, amountBrlCents: quote.brlCents, rate: quote.rate, days: quote.days, methods };
+}
+
+export async function applyBrlPayment(pi: any) {
+  if (pi?.metadata?.kind !== "brl_pass" || pi.status !== "succeeded" || pi.currency !== "brl") return null;
+  const plan = pi.metadata.plan;
+  if (plan !== "pro" && plan !== "premium") return null;
+  if (await Payment.exists({ provider: "stripe", providerPaymentId: pi.id })) return { duplicate: true };
+  const user = await User.findById(pi.metadata.userId);
+  if (!user) return null;
+  try {
+    await WebhookEvent.create({ provider: "stripe", eventId: `brl-apply:${pi.id}`, type: "brl_pass", processedAt: new Date() });
+  } catch (err: any) {
+    if (err?.code === 11000) return { duplicate: true };
+    throw err;
+  }
+  const subId = `brl:${String(user._id)}`;
+  const days = Number(pi.metadata.days) || env().STRIPE_BRL_DAYS;
+  const granted = await grantPrepaidPlan({ userId: user._id, plan, provider: "stripe", providerSubscriptionId: subId, days });
+  const method = pi.payment_method_types?.length === 1 ? pi.payment_method_types[0] : pi.latest_charge?.payment_method_details?.type || "pix/boleto";
+  await recordPayment({
+    userId: user._id,
+    provider: "stripe",
+    providerPaymentId: pi.id,
+    amountCents: pi.amount_received ?? pi.amount,
+    currency: "brl",
+    status: "succeeded",
+    plan,
+    description: `${String(method).toUpperCase()} · ${days} days · 1 USD = ${pi.metadata.rate} BRL`,
+    subscriptionRef: subId
+  });
+  await redeemPromo(pi.id);
+  logger.info({ userId: String(user._id), plan, amount: pi.amount }, "brl payment applied");
+  return granted;
+}
+
+export async function confirmBrlPayment(user: any, piId: string) {
+  const pi: any = await stripe().paymentIntents.retrieve(piId);
+  if (pi.metadata?.userId !== String(user._id)) throw new AppError(403, "forbidden");
+  if (pi.status === "succeeded") {
+    await applyBrlPayment(pi);
+    return { active: true, status: pi.status };
+  }
+  return { active: false, status: pi.status };
+}
+
 function periodEnd(sub: any): Date | null {
   const ts = sub?.current_period_end ?? sub?.items?.data?.[0]?.current_period_end;
   return ts ? new Date(ts * 1000) : null;
@@ -240,6 +331,9 @@ async function processStripeEvent(event: Stripe.Event) {
     case "customer.subscription.updated":
       await syncFromSubscription(obj.id, obj.metadata?.promoCodeId ? obj.id : undefined);
       break;
+    case "payment_intent.succeeded":
+      if (obj.metadata?.kind === "brl_pass") await applyBrlPayment(obj);
+      break;
     case "customer.subscription.deleted":
       await updateSubscriptionStatus("stripe", obj.id, "canceled");
       break;
@@ -263,11 +357,10 @@ async function processStripeEvent(event: Stripe.Event) {
       break;
     }
     case "charge.refunded": {
-      const invoiceId = obj.invoice;
-      if (invoiceId) {
-        const { Payment } = await import("../../models/index.js");
+      const ref = obj.invoice || obj.payment_intent;
+      if (ref) {
         const full = obj.amount_refunded >= obj.amount;
-        await Payment.updateOne({ provider: "stripe", providerPaymentId: invoiceId }, { $set: { status: full ? "refunded" : "partially_refunded", refundedCents: obj.amount_refunded } });
+        await Payment.updateOne({ provider: "stripe", providerPaymentId: ref }, { $set: { status: full ? "refunded" : "partially_refunded", refundedCents: obj.amount_refunded } });
       }
       break;
     }

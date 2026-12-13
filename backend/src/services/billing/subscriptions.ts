@@ -125,3 +125,14 @@ export async function expireLapsedPlans() {
     logger.info({ userId: String(user._id) }, "plan expired; downgraded to free");
   }
 }
+
+export async function grantPrepaidPlan(input: { userId: unknown; plan: "pro" | "premium"; provider: "stripe" | "telegram"; providerSubscriptionId: string; days: number }) {
+  const current = await Subscription.findOne({ provider: input.provider, providerSubscriptionId: input.providerSubscriptionId }).lean<any>();
+  const now = Date.now();
+  const extend = Boolean(current && current.status === "active" && current.plan === input.plan && current.currentPeriodEnd && new Date(current.currentPeriodEnd).getTime() > now);
+  const end = new Date((extend ? new Date(current.currentPeriodEnd).getTime() : now) + input.days * 86400_000);
+  await activateSubscription({ userId: input.userId, plan: input.plan, provider: input.provider, providerSubscriptionId: input.providerSubscriptionId, currentPeriodEnd: end });
+  await Subscription.updateOne({ provider: input.provider, providerSubscriptionId: input.providerSubscriptionId }, { $set: { cancelAtPeriodEnd: true } });
+  await User.updateOne({ _id: input.userId, plan: input.plan }, { $set: { planExpiresAt: end } });
+  return { end, extended: extend };
+}

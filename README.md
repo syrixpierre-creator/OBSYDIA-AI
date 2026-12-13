@@ -328,6 +328,18 @@ All of these work out of the box except the four that need an external service:
 
 With `STRIPE_PUBLISHABLE_KEY` set (next to `STRIPE_SECRET_KEY`), the payment form opens inside OBSYDIA instead of redirecting to a Stripe page. It shows every payment method enabled in the Stripe dashboard that supports monthly USD subscriptions (cards, Apple Pay, Google Pay, Link…), as tabs the customer picks from. The site's domain is registered for Apple Pay and Google Pay automatically on the first payment. Without the publishable key, the hosted Stripe Checkout page is used as before.
 
+### Pix and Boleto
+
+Pix and Boleto only work in Brazilian reais and cannot renew monthly, so they are offered as a separate prepaid option next to the card subscription. The plan's USD price is converted at the live rate (open.er-api.com, falling back to frankfurter.dev, cached for one hour) and charged in BRL. A paid Pix or Boleto gives `STRIPE_BRL_DAYS` days (30 by default, no automatic renewal); paying again for the same plan extends it. Pix confirms within seconds; Boleto can take up to 3 business days. Activation comes from the `payment_intent.succeeded` webhook event, so add that event to the Stripe webhook. Needs a Stripe account that can accept Pix and Boleto (a Brazilian account) and `STRIPE_PUBLISHABLE_KEY`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `STRIPE_BRL_ENABLED` | `true` | Offer the Pix/Boleto option |
+| `STRIPE_BRL_METHODS` | `pix,boleto` | Methods to offer |
+| `STRIPE_BRL_DAYS` | `30` | Days of access per payment |
+| `BRL_RATE_MARGIN_PERCENT` | `0` | Percentage added to the exchange rate |
+| `BRL_RATE_FALLBACK` | `0` | Rate used if no rate source answers (0 = refuse the payment) |
+
 ### Sharing the server with other websites
 
 If the server already runs Caddy (installed with apt, as a system service) for other websites, do not let the bundled Caddy take ports 80/443. Set `PROXY_MODE=system` in `.env` and run `sudo ./update.sh`: the bundled Caddy container is removed, the app listens on `127.0.0.1:APP_HOST_PORT` (8787 by default), and `/etc/caddy/obsydia.caddy` is written and imported into `/etc/caddy/Caddyfile`. With `SITES_BASE_DOMAIN` set, an `on_demand_tls` option is added to the global block. The existing sites are left as they are; the Caddyfile is backed up first, checked with `caddy validate` and restored automatically if the check fails.

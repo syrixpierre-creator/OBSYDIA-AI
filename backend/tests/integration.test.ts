@@ -686,6 +686,68 @@ d("stripe embedded payment", () => {
   });
 });
 
+d("pix and boleto", () => {
+  it("prices plans in reais at the live rate and grants prepaid access once paid", async () => {
+    const { client, user } = await signup(app, "pix@example.com");
+    process.env.STRIPE_PUBLISHABLE_KEY = "pk_test_dummy";
+    resetEnvCache();
+    const fx = await import("../src/services/billing/fx.js");
+    const calls: string[] = [];
+    fx.setFxFetcher(async (url) => {
+      calls.push(url);
+      if (url.includes("open.er-api")) throw new Error("down");
+      return { rates: { BRL: 5.5 } };
+    });
+    const { setStripeClient } = await import("../src/services/billing/stripe.js");
+    const s = new Stripe("sk_test_dummy");
+    const intents: any[] = [];
+    (s.customers as any).create = async () => ({ id: "cus_pix" });
+    (s.paymentIntents as any).create = async (p: any) => {
+      const pi = { id: `pi_test${intents.length + 1}`, client_secret: `pi_test${intents.length + 1}_secret`, status: "requires_payment_method", ...p };
+      intents.push(pi);
+      return pi;
+    };
+    (s.paymentIntents as any).retrieve = async (id: string) => intents.find((i) => i.id === id);
+    setStripeClient(s);
+    try {
+      expect((await client.get("/api/public/config")).body.payments.brl).toEqual({ methods: ["pix", "boleto"], days: 30 });
+      const quote = await client.post("/api/billing/brl/quote", { plan: "premium" });
+      expect(quote.body).toMatchObject({ usdCents: 500, brlCents: 2750, rate: 5.5, days: 30, source: "frankfurter.dev" });
+      expect(calls).toHaveLength(2);
+      await client.post("/api/billing/brl/quote", { plan: "pro" });
+      expect(calls).toHaveLength(2);
+      const r = await client.post("/api/billing/brl/intent", { plan: "pro" });
+      expect(r.body).toMatchObject({ paymentIntentId: "pi_test1", clientSecret: "pi_test1_secret", amountBrlCents: 1095, methods: ["pix", "boleto"] });
+      expect(intents[0]).toMatchObject({ amount: 1095, currency: "brl", payment_method_types: ["pix", "boleto"], metadata: { kind: "brl_pass", userId: user.id, plan: "pro", days: "30" } });
+      expect((await client.post("/api/billing/confirm", { provider: "stripe", reference: "pi_test1" })).body.active).toBe(false);
+      const other = await signup(app, "pix-other@example.com");
+      expect((await other.client.post("/api/billing/confirm", { provider: "stripe", reference: "pi_test1" })).status).toBe(403);
+      Object.assign(intents[0], { status: "succeeded", amount_received: 1095, payment_method_types: ["pix"] });
+      const payload = JSON.stringify({ id: "evt_pix_1", object: "event", type: "payment_intent.succeeded", data: { object: intents[0] } });
+      const header = s.webhooks.generateTestHeaderString({ payload, secret: "whsec_test_secret" });
+      expect((await request(app).post("/api/webhooks/stripe").set("stripe-signature", header).set("content-type", "application/json").send(payload)).status).toBe(200);
+      const me = (await client.get("/api/auth/me")).body.user;
+      expect(me.plan).toBe("pro");
+      const days = (new Date(me.planExpiresAt).getTime() - Date.now()) / 86400_000;
+      expect(days).toBeGreaterThan(29.9);
+      expect(days).toBeLessThan(30.1);
+      expect((await client.post("/api/billing/confirm", { provider: "stripe", reference: "pi_test1" })).body.active).toBe(true);
+      const payments = await models.Payment.find({ userId: user.id }).lean<any[]>();
+      expect(payments).toHaveLength(1);
+      expect(payments[0]).toMatchObject({ provider: "stripe", amountCents: 1095, currency: "brl", status: "succeeded" });
+      const sub = (await client.get("/api/billing/overview")).body.subscriptions[0];
+      expect(sub).toMatchObject({ plan: "pro", cancelAtPeriodEnd: true });
+      expect((await client.post(`/api/billing/subscriptions/${sub.id}/cancel`)).status).toBe(200);
+      expect((await client.get("/api/auth/me")).body.user.plan).toBe("pro");
+    } finally {
+      fx.setFxFetcher(null);
+      setStripeClient(null);
+      delete process.env.STRIPE_PUBLISHABLE_KEY;
+      resetEnvCache();
+    }
+  });
+});
+
 d("health", () => {
   it("applies a new reset interval from the admin to existing balances", async () => {
     const { client } = await signup(app, "reset-hours@example.com");
